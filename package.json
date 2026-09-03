@@ -1,0 +1,56 @@
+{
+  "name": "nimquery",
+  "version": "0.1.0",
+  "description": "A typed fetch + query client for Vue, generated from an OpenAPI spec, with a small self-owned cache engine.",
+  "type": "module",
+  "license": "MIT",
+  "packageManager": "pnpm@10.26.1",
+  "bin": {
+    "nimquery": "./src/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./runtime/index.ts",
+      "import": "./runtime/index.ts"
+    },
+    "./devtools": {
+      "types": "./runtime/devtools.ts",
+      "import": "./runtime/devtools.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./runtime/index.ts",
+  "module": "./runtime/index.ts",
+  "types": "./runtime/index.ts",
+  "files": [
+    "dist",
+    "src",
+    "runtime"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "gen:test": "node src/cli.js test/fixtures/spec.json test/gen --config test/fixtures/nimquery.config.json",
+    "prepublishOnly": "npm run build"
+  },
+  "peerDependencies": {
+    "vue": ">=3.5"
+  },
+  "dependencies": {
+    "@vue/devtools-api": "^8.2.1",
+    "@vue/devtools-kit": "^8.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.3.0",
+    "tsup": "^8.5.0",
+    "typescript": "^5.9.2",
+    "vitest": "^4.1.11",
+    "vue": "^3.5.22"
+  }
+}
