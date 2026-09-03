@@ -1,0 +1,34 @@
+{
+  "outDir": "test/gen",
+  "envelopes": [{ "component": "Envelope", "payload": "data" }],
+  "variants": {
+    "rules": [
+      {
+        "method": "get",
+        "param": "compact",
+        "cases": { "true": { "member": "*Compact" } },
+        "default": { "member": "rest" }
+      }
+    ],
+    "paths": {
+      "/graph": { "get": false }
+    }
+  },
+  "entities": {
+    "Widget": ["id"]
+  },
+  "expansions": {
+    "rules": [
+      {
+        "param": "with",
+        "components": {
+          "Widget": {
+            "part": ["parts"],
+            "factory": ["factory"],
+            "stat": ["stats"]
+          }
+        }
+      }
+    ]
+  }
+}
