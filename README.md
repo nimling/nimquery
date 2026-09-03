@@ -496,6 +496,133 @@ const validator = standardSchema(schemas, operations['/bookable'].post.body)
 [Standard Schema](https://standardschema.dev) interface, so it plugs into
 anything that accepts one.
 
+## Coverage
+
+> [!NOTE]
+> This part is exploratory, and seeks to put the generated facts to work
+> for better tests and a better testing experience. Its surface may change
+> more than the rest of the library.
+
+The `@nimling/nimquery/testing` entry observes a test suite's API traffic
+and reports how much of the API it exercises.
+
+A session is created once and hooked into the runner's lifecycle; the
+tests themselves are not involved:
+
+```ts
+// e2e/coverage.ts
+import { createCoverageSession } from '@nimling/nimquery/testing'
+import { operations } from '../src/api/paths.gen'
+import { schemas } from '../src/api/schemas.gen'
+
+export const session = createCoverageSession({
+  operations,
+  schemas,
+  baseURL: 'http://localhost:4201/api',
+  dir: 'e2e'
+})
+```
+
+Three hookup points, shown here for Playwright:
+
+```ts
+// a page fixture, so every test's page is watched
+export const test = base.extend({
+  page: async ({ page }, use, testInfo) => {
+    session.watch(page, testInfo.file)
+    await use(page)
+  }
+})
+
+// global setup            
+session.reset()            
+
+// global teardown
+session.finish()
+```
+
+`finish()` prints a summary and writes a JSON report plus a self-contained
+HTML page: every operation with its hit count, observed statuses, which
+declared query params and enum values were exercised, and every response
+that failed validation against its declared schema. Parallel workers
+aggregate through an event log on disk, so the report covers the whole run.
+
+```
+[coverage] 95/291 operations hit (912 events)
+[coverage] 25 validation issues, 0 unmatched requests
+[coverage] report: e2e/.api-coverage.html
+```
+
+The session only reports. A rule is enforced by an ordinary test that
+asserts on the session's data. Tests run in parallel and such a test sees
+only what ran before it, so it should run last; in Playwright, a separate
+project that depends on the main one:
+
+```ts
+import { session } from './coverage'
+
+test('no contract violations', () => {
+  const hard = session
+    .report()
+    .operations.flatMap((op) => op.issues)
+    .filter((issue) => issue.kind !== 'undeclared')
+  expect(hard).toEqual([])
+})
+```
+
+A manifest records one decision per operation:
+
+```ts
+// e2e/coverage-manifest.ts
+import type { CoverageManifest } from '@nimling/nimquery/testing'
+
+export const manifest: CoverageManifest = {
+  '/bookable': {
+    get: { tested: 'flows/bookables.spec.ts' },
+    post: { tested: 'flows/bookables.spec.ts' }
+    // delete: undecided
+  },
+  '/report': {
+    get: { skipped: 'computed export, no UI yet' }
+  }
+}
+```
+
+The CLI scaffolds and maintains the file, in the operations' own order:
+
+```
+pnpm exec nimquery manifest e2e/coverage-manifest.ts
+```
+
+Existing decisions are kept. Undecided operations are written as
+comments, so the file is complete and searchable while the check keeps
+reporting them as missing. Operations gone from the spec are demoted to
+`// removed from spec` comments that carry the old decision; delete the
+line to drop it.
+
+The manifest check is another enforcing test:
+
+```ts
+import { coverage, formatCoverage } from '@nimling/nimquery/testing'
+
+test('every operation is accounted for', () => {
+  const result = coverage(operations, manifest, session.report())
+  expect(formatCoverage(result)).toBe('')
+})
+```
+
+The check fails on three conditions: an operation with no manifest entry,
+a manifest entry for an operation the spec no longer declares, and a
+`tested` claim not backed by the run. `watch` records which test file
+caused each request, so a claim is backed only when the named file's tests
+hit the operation; the failure message lists the files that actually hit
+it. Typing the manifest as `CoverageManifest<typeof operations>` reports
+missing entries at compile time.
+
+The lower-level pieces (`createCoverageRecorder`, `formatReport`,
+`htmlReport`) are exported too, for suites that intercept traffic some
+other way, for example through the client's `onResponse` hook.
+
 ## Devtools
 
 In development builds, a Vue DevTools inspector registers automatically. It
