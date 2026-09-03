@@ -269,6 +269,10 @@ export interface OperationInfo {
   queryEnums?: Record<string, readonly (string | number)[]>
   queryArrays?: readonly string[]
   body?: SchemaObject
+  /** Envelope payload key, when the operation's responses are enveloped. */
+  payload?: string
+  /** Declared response schemas by status code. */
+  responses?: Record<string, SchemaObject>
   variants?: { param: string; cases: Record<string, string>; default: string }
   expands?: { param: string; tokens: Record<string, readonly RequestedField[]> }
 }
