@@ -33,8 +33,14 @@ type RawResult = { data: unknown; error: NimError | null; meta: AnyMeta | null }
  * )
  * ```
  */
-export const skip = Symbol('nimquery.skip')
-export type Skip = typeof skip
+export const skip = Symbol('nimquery.skip') as unknown as Skip
+
+declare const skipBrand: unique symbol
+/* A branded interface, not `typeof skip`: a unique symbol type in inferred
+ * consumer types breaks their declaration emit (TS2527). */
+export interface Skip {
+  readonly [skipBrand]: never
+}
 
 type Init<O> = Omit<O, 'responses' | 'payload' | 'variants' | 'expands'> & RequestOptions
 type ResponseOf<O> = ClientResponseOf<O>
