@@ -8,12 +8,17 @@ does; this file is the working agreement.
 - `src/`: the generator CLI. Plain JavaScript, ESM, zero dependencies.
   `cli.js` (arg/config handling) → `schema.js` (schemas → types),
   `paths.js` (operations → `Paths` type + runtime `operations` + declared
-  `entities` + fitted aliases), `schemas.js` (runtime schema table).
+  `entities` + fitted aliases), `schemas.js` (runtime schema table),
+  `manifest.js` (`nimquery manifest`: scaffolds/syncs a coverage manifest —
+  undecided ops as comments, removed ops demoted, decisions never deleted).
 - `runtime/`: the library consumers import. TypeScript, shipped as source
   (`exports` points at `runtime/*.ts`). `client.ts` (fetch client + the
   Paths-interrogation utility types), `query.ts` (the engine),
   `store.ts` (entity cache), `validate.ts` (schema interpreter),
-  `devtools.ts` (dev-only inspector).
+  `devtools.ts` (dev-only inspector). Test-only surface ships as the
+  `./testing` entry: `testing.ts` (the coverage session) + `coverage.ts`
+  (manifest check, traffic recorder, report formatters) — never exported
+  from the main barrel.
 - `test/`: vitest. `fixtures/spec.json` is a synthetic spec exercising every
   generator feature; `gen/` is its committed generated output.
 
