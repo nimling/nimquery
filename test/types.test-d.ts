@@ -3,6 +3,9 @@ import { ref } from 'vue'
 import type { ComputedRef } from 'vue'
 import { skip, createQueryClient } from '@nimling/nimquery'
 import type { Client } from '@nimling/nimquery'
+import { coverage } from '@nimling/nimquery/testing'
+import type { CoverageEntry, CoverageManifest } from '@nimling/nimquery/testing'
+import { operations } from './gen/paths.gen'
 import type {
   BodyOf,
   BodyPath,
@@ -374,5 +377,49 @@ describe('cache API types', () => {
     engine.updateEntity('Gadget', 'g1', {})
     // @ts-expect-error Part is a component but not a declared entity
     engine.detachEntity('Part', 'p1')
+  })
+})
+
+describe('coverage types', () => {
+  it('an annotated manifest is exhaustive over the generated operations', () => {
+    const manifest: CoverageManifest<typeof operations> = {
+      '/widget': { get: { tested: 'widgets.spec.ts' }, post: { tested: 'widgets.spec.ts' } },
+      '/widget/{id}': {
+        get: { tested: 'widgets.spec.ts' },
+        put: { tested: 'widgets.spec.ts' },
+        delete: { tested: 'widgets.spec.ts' }
+      },
+      '/widget/{id}/data': { get: { skipped: 'binary' }, put: { skipped: 'binary' } },
+      '/part': { get: { tested: 'parts.spec.ts' } },
+      '/search': { post: { tested: 'search.spec.ts' } },
+      '/status': { get: { skipped: 'infra endpoint' } },
+      '/graph': { get: { tested: 'graph.spec.ts' } },
+      '/special': { get: { tested: 'special.spec.ts' } },
+      '/slot': { get: { tested: 'slots.spec.ts' } }
+    }
+    expectTypeOf(coverage(operations, manifest).missing).toEqualTypeOf<
+      { method: string; path: string }[]
+    >()
+
+    // @ts-expect-error every declared path must appear
+    const incomplete: CoverageManifest<typeof operations> = {
+      '/widget': { get: { tested: 'x' }, post: { tested: 'x' } }
+    }
+    void incomplete
+    // @ts-expect-error every declared method must appear
+    const partial: CoverageManifest<typeof operations>['/widget/{id}'] = {
+      get: { tested: 'x' },
+      put: { tested: 'x' }
+    }
+    void partial
+  })
+
+  it('an entry is tested or skipped, never both, never neither', () => {
+    // @ts-expect-error an entry cannot claim both
+    const both: CoverageEntry = { tested: 'x.spec.ts', skipped: 'reason' }
+    void both
+    // @ts-expect-error an entry must decide one way
+    const neither: CoverageEntry = {}
+    void neither
   })
 })

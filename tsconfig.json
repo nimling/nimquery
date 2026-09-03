@@ -15,7 +15,8 @@
     "checkJs": false,
     "types": ["node"],
     "paths": {
-      "@nimling/nimquery": ["./runtime/index.ts"]
+      "@nimling/nimquery": ["./runtime/index.ts"],
+      "@nimling/nimquery/testing": ["./runtime/testing.ts"]
     }
   },
   "include": ["runtime", "src", "test", "tsup.config.ts", "vitest.config.ts"]
