@@ -17,6 +17,10 @@
       "types": "./runtime/devtools.ts",
       "import": "./runtime/devtools.ts"
     },
+    "./testing": {
+      "types": "./runtime/testing.ts",
+      "import": "./runtime/testing.ts"
+    },
     "./package.json": "./package.json"
   },
   "main": "./runtime/index.ts",
