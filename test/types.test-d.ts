@@ -1,8 +1,8 @@
 import { describe, expectTypeOf, it } from 'vitest'
 import { ref } from 'vue'
 import type { ComputedRef } from 'vue'
-import { skip, createQueryClient } from 'nimquery'
-import type { Client } from 'nimquery'
+import { skip, createQueryClient } from '@nimling/nimquery'
+import type { Client } from '@nimling/nimquery'
 import type {
   BodyOf,
   BodyPath,

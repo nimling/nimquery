@@ -35,7 +35,7 @@ inlined into each operation. Nimo or any standard bundler can produce this forma
 Create the client once:
 
 ```ts
-import { createClient, createQueryClient } from 'nimquery'
+import { createClient, createQueryClient } from '@nimling/nimquery'
 import { entities, operations } from './api/paths.gen'
 import type { EntityTypes, Paths } from './api/paths.gen'
 
@@ -417,7 +417,7 @@ hooks. The library ships `QueryMeta` and `MutationMeta` as open interfaces so
 an app can declare its own fields in a `.d.ts`:
 
 ```ts
-declare module 'nimquery' {
+declare module '@nimling/nimquery' {
   interface QueryMeta {
     /** Keep this query's failures out of the global error toast. */
     silent?: boolean
@@ -482,7 +482,7 @@ apply per block, so only what is on screen refreshes.
 The generated schema table can check values at runtime:
 
 ```ts
-import { validateSchema, standardSchema } from 'nimquery'
+import { validateSchema, standardSchema } from '@nimling/nimquery'
 import { schemas } from './api/schemas.gen'
 
 // assert an API response matches the spec, for example in a test

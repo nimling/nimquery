@@ -1,5 +1,5 @@
 {
-  "name": "nimquery",
+  "name": "@nimling/nimquery",
   "version": "0.1.0",
   "description": "A typed fetch + query client for Vue, generated from an OpenAPI spec, with a small self-owned cache engine.",
   "type": "module",
