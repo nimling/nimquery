@@ -189,7 +189,7 @@ import type {
   PathParamsOf as _PathParamsOf,
   QueryParamsOf as _QueryParamsOf,
   VariantParamOf as _VariantParamOf
-} from 'nimquery'
+} from '@nimling/nimquery'
 
 /** Paths whose GET declares an array response — the listable endpoints. */
 export type ListPath = _ListPath<Paths>
