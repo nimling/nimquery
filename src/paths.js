@@ -573,8 +573,10 @@ export function emitPaths(spec, envelopes, config = {}) {
         : ''
       const bodySchemaPart = jsonBody ? `, body: ${JSON.stringify(pruneSchema(jsonBody))}` : ''
       const runtimeResponses = {}
+      // Schema-less declared statuses (binary, empty) emit as {} so runtime
+      // consumers can tell declared-without-schema apart from undeclared.
       for (const [code, , schema] of [...entries.success, ...entries.errors]) {
-        if (schema) runtimeResponses[code] = schema
+        runtimeResponses[code] = schema ?? {}
       }
       const responsesPart = Object.keys(runtimeResponses).length
         ? `, responses: ${JSON.stringify(runtimeResponses)}`
