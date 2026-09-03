@@ -32,11 +32,31 @@
     "runtime"
   ],
   "sideEffects": false,
+  "publishConfig": {
+    "main": "./dist/index.js",
+    "module": "./dist/index.js",
+    "types": "./dist/types/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/types/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./devtools": {
+        "types": "./dist/types/devtools.d.ts",
+        "import": "./dist/devtools.js"
+      },
+      "./testing": {
+        "types": "./dist/types/testing.d.ts",
+        "import": "./dist/testing.js"
+      },
+      "./package.json": "./package.json"
+    }
+  },
   "engines": {
     "node": ">=18"
   },
   "scripts": {
-    "build": "tsup",
+    "build": "tsup && tsc -p tsconfig.build.json",
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
