@@ -28,7 +28,8 @@ const [specArg, outArg] = positional
 
 if (!specArg) {
   console.error(
-    'usage: nimquery <spec.json> [out-dir] [--config nimquery.config.json] [--envelope Component:payloadProp]'
+    'usage: nimquery <spec.json> [out-dir] [--config nimquery.config.json] [--envelope Component:payloadProp]\n' +
+      '       nimquery manifest <manifest-file.ts> [paths.gen.ts]'
   )
   process.exit(1)
 }
@@ -45,6 +46,54 @@ if (configArg || existsSync(configPath)) {
     console.error(`nimquery: cannot read config ${configPath}: ${cause.message}`)
     process.exit(1)
   }
+}
+
+/* `nimquery manifest <file>` scaffolds or syncs a coverage manifest against the
+ * generated operations (imported via node's TypeScript type stripping). */
+if (specArg === 'manifest') {
+  const manifestArg = outArg
+  if (!manifestArg) {
+    console.error('usage: nimquery manifest <manifest-file.ts> [paths.gen.ts]')
+    process.exit(1)
+  }
+  const { pathToFileURL } = await import('node:url')
+  const { scaffoldManifest } = await import('./manifest.js')
+
+  const opsPath = resolve(positional[2] ?? join(config.outDir ?? 'src/api', 'paths.gen.ts'))
+  let operations
+  try {
+    ;({ operations } = await import(pathToFileURL(opsPath).href))
+  } catch (cause) {
+    console.error(
+      `nimquery: cannot import operations from ${opsPath} (node >=22.18 strips types): ${cause.message}`
+    )
+    process.exit(1)
+  }
+
+  const manifestPath = resolve(manifestArg)
+  let existing = {}
+  let previousText = ''
+  if (existsSync(manifestPath)) {
+    previousText = readFileSync(manifestPath, 'utf8')
+    try {
+      ;({ manifest: existing } = await import(pathToFileURL(manifestPath).href))
+    } catch (cause) {
+      console.error(`nimquery: cannot import existing manifest ${manifestPath}: ${cause.message}`)
+      process.exit(1)
+    }
+    if (!existing || typeof existing !== 'object') {
+      console.error(`nimquery: ${manifestPath} must export "manifest"`)
+      process.exit(1)
+    }
+  }
+
+  const { text, stats } = scaffoldManifest(operations, existing, previousText)
+  writeFileSync(manifestPath, text)
+  console.error(
+    `nimquery: manifest ${stats.operations} operations — ${stats.decided} decided, ` +
+      `${stats.undecided} undecided, ${stats.removed} removed -> ${manifestPath}`
+  )
+  process.exit(0)
 }
 
 const envelopes = cliEnvelopes.length ? cliEnvelopes : (config.envelopes ?? [])
