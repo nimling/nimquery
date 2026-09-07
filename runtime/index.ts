@@ -33,9 +33,19 @@ export type {
   BodyOf
 } from './client'
 
-export { validateSchema, fieldFacts, standardSchema } from './validate'
-export type { SchemaObject, SchemaTable, SchemaIssue, SchemaFieldFact, StandardSchemaLike } from './validate'
+export { validateSchema, fieldFacts, standardSchema, formatIssue } from './validate'
+export type {
+  SchemaObject,
+  SchemaTable,
+  SchemaIssue,
+  SchemaIssueKind,
+  SchemaFieldFact,
+  StandardSchemaLike,
+  StandardSchemaOptions,
+  ValidateOptions
+} from './validate'
 export { createQueryClient, skip } from './query'
+export { clearStore } from './store'
 export type {
   Skip,
   QueryClient,
@@ -44,6 +54,9 @@ export type {
   MutationResult,
   MutateResult,
   QueryOptions,
+  UseQueryOptions,
+  PersistOptions,
+  PersistStorage,
   InfiniteQueryOptions,
   WindowedQueryOptions,
   WindowedQueryResult,

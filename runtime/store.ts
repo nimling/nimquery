@@ -181,10 +181,19 @@ export function hasQuery(key: string): boolean {
   return queries.has(key)
 }
 
-/** Full cache reset: drops every stored query and the record lookup. */
+const clearHooks = new Set<() => void>()
+
+/** Registers extra cleanup run by {@link clearStore} (e.g. a persisted namespace). */
+export function onStoreClear(fn: () => void): () => void {
+  clearHooks.add(fn)
+  return () => clearHooks.delete(fn)
+}
+
+/** Full cache reset: drops every stored query, the record lookup, and any persisted namespace. */
 export function clearStore(): void {
   queries.clear()
   records.clear()
+  for (const fn of clearHooks) fn()
 }
 
 export function inspectStore() {

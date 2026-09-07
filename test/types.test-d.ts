@@ -207,6 +207,15 @@ describe('useQuery init forms (the consumer grammar)', () => {
     // @ts-expect-error top-level init keys are checked
     void engine.useQuery('get', '/widget', { bodyy: {} })
   })
+
+  it('persist is a useQuery option only — feeds do not persist', () => {
+    void engine.useQuery('get', '/widget', undefined, { persist: true })
+    void engine.useInfiniteQuery('post', '/search', { body: {} }, {
+      continuation: () => null,
+      // @ts-expect-error feeds do not persist
+      persist: true
+    })
+  })
 })
 
 describe('useQuery result members', () => {
