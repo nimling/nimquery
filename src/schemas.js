@@ -10,7 +10,14 @@ const KEEP = new Set([
   'oneOf',
   'allOf',
   'anyOf',
-  'additionalProperties'
+  'additionalProperties',
+  'minLength',
+  'maxLength',
+  'pattern',
+  'minimum',
+  'maximum',
+  'minItems',
+  'maxItems'
 ])
 
 /** Strips a schema to the validation-relevant OpenAPI keywords (drops prose, x- keys, examples). */
