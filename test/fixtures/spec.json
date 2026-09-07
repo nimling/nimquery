@@ -424,7 +424,8 @@
                     "type": "array",
                     "items": {
                       "type": "string"
-                    }
+                    },
+                    "maxItems": 3
                   },
                   "rules": {
                     "oneOf": [
@@ -438,6 +439,17 @@
                         }
                       }
                     ]
+                  },
+                  "serial": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 10,
+                    "pattern": "^[A-Z]"
+                  },
+                  "priority": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10
                   }
                 }
               }

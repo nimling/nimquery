@@ -82,6 +82,66 @@ describe('validateSchema', () => {
       validateSchema(schemas, 'Widget', { ...widget, created_at: new Date('2026-01-01') })
     ).toEqual([])
   })
+
+  it('checks constraint keywords and carries the structured fact on the issue', () => {
+    const body = operations['/widget'].post.body
+    expect(validateSchema(schemas, body, { name: 'x', serial: 'ABCDE', priority: 5 })).toEqual([])
+
+    expect(validateSchema(schemas, body, { name: 'x', serial: 'AB' })[0]).toMatchObject({
+      path: '$.serial',
+      kind: 'minLength',
+      limit: 5,
+      message: 'must be at least 5 characters'
+    })
+    expect(validateSchema(schemas, body, { name: 'x', serial: 'ABCDEFGHIJK' })[0]).toMatchObject({
+      kind: 'maxLength',
+      limit: 10
+    })
+    expect(validateSchema(schemas, body, { name: 'x', serial: 'abcde' })[0]).toMatchObject({
+      kind: 'pattern',
+      expected: '^[A-Z]'
+    })
+    expect(validateSchema(schemas, body, { name: 'x', priority: 0 })[0]).toMatchObject({
+      kind: 'minimum',
+      limit: 1
+    })
+    expect(validateSchema(schemas, body, { name: 'x', priority: 11 })[0]).toMatchObject({
+      kind: 'maximum',
+      limit: 10
+    })
+    expect(
+      validateSchema(schemas, body, { name: 'x', tags: ['a', 'b', 'c', 'd'] })[0]
+    ).toMatchObject({ kind: 'maxItems', limit: 3 })
+    expect(
+      validateSchema(schemas, { type: 'array', minItems: 2 }, ['only'])[0]
+    ).toMatchObject({ kind: 'minItems', limit: 2, message: 'must have at least 2 items' })
+  })
+
+  it('carries enum and type parameters on their issues', () => {
+    expect(validateSchema(schemas, 'Widget', { ...widget, status: 'zombie' })[0]).toMatchObject({
+      kind: 'enum',
+      allowed: ['draft', 'active', 'retired']
+    })
+    expect(validateSchema(schemas, 'Widget', { ...widget, name: 7 })[0]).toMatchObject({
+      kind: 'type',
+      expected: 'string',
+      actual: 'number'
+    })
+  })
+
+  it('treats "" as absent under emptyStringAsAbsent (form semantics)', () => {
+    const body = operations['/widget'].post.body
+    const options = { emptyStringAsAbsent: true }
+    // required + '' -> missing; optional + '' -> its checks skip (no minLength noise)
+    expect(validateSchema(schemas, body, { name: '', serial: '' }, '$', options)).toEqual([
+      expect.objectContaining({ path: '$.name', kind: 'missing' })
+    ])
+    // wire semantics unchanged without the option: '' is a present string
+    // (and fails both of serial's constraints)
+    expect(
+      validateSchema(schemas, body, { name: '', serial: '' }).map((issue) => issue.kind)
+    ).toEqual(['minLength', 'pattern'])
+  })
 })
 
 describe('fieldFacts', () => {
@@ -96,7 +156,7 @@ describe('fieldFacts', () => {
 })
 
 describe('standardSchema', () => {
-  it('validates via the ~standard interface, dropping undeclared and missing kinds', () => {
+  it('validates via the ~standard interface, dropping only undeclared kinds', () => {
     const validator = standardSchema(schemas, operations['/widget'].post.body)
     expect(validator['~standard'].vendor).toBe('nimquery')
 
@@ -106,5 +166,32 @@ describe('standardSchema', () => {
     const bad = validator['~standard'].validate({ name: 5 })
     expect(bad.issues).toHaveLength(1)
     expect(bad.issues?.[0].path).toEqual(['name'])
+  })
+
+  it('reports missing required fields (the schema is the whole judge)', () => {
+    const validator = standardSchema(schemas, operations['/widget'].post.body)
+    const result = validator['~standard'].validate({ description: 'no name' })
+    expect(result.issues).toHaveLength(1)
+    expect(result.issues?.[0].path).toEqual(['name'])
+    expect(result.issues?.[0].message).toBe('required field absent')
+  })
+
+  it('renders messages through a custom formatter, falling back to English', () => {
+    const validator = standardSchema(schemas, operations['/widget'].post.body, {
+      message: (issue) => (issue.kind === 'missing' ? 'Påkrevd' : undefined)
+    })
+    const result = validator['~standard'].validate({ serial: 'AB' })
+    const byPath = Object.fromEntries((result.issues ?? []).map((i) => [i.path?.join('.'), i.message]))
+    expect(byPath.name).toBe('Påkrevd')
+    expect(byPath.serial).toBe('must be at least 5 characters')
+  })
+
+  it('passes emptyStringAsAbsent through to validation', () => {
+    const validator = standardSchema(schemas, operations['/widget'].post.body, {
+      emptyStringAsAbsent: true
+    })
+    const result = validator['~standard'].validate({ name: '', serial: '' })
+    expect(result.issues).toHaveLength(1)
+    expect(result.issues?.[0].path).toEqual(['name'])
   })
 })
