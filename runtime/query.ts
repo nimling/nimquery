@@ -16,7 +16,7 @@ import {
   type Ref
 } from 'vue'
 import type { AnyMeta, Client, ErrorOf as ClientErrorOf, MetaBase, MetaOf as ClientMetaOf, NimError, OpsFor, PathsBase, Method, RequestOptions, ResolvedResponseOf, ResponseOf as ClientResponseOf } from './client'
-import { recordResult, readResult, writeEntity, dropQuery, hasQuery, findRecord, detachRecord, type EntityFact, type RequestedField } from './store'
+import { recordResult, readResult, writeEntity, dropQuery, hasQuery, findRecord, detachRecord, onStoreClear, type EntityFact, type RequestedField } from './store'
 
 declare const process: { env: { NODE_ENV?: string } }
 
@@ -184,6 +184,33 @@ export interface QueryOptions {
   meta?: QueryMeta
 }
 
+export interface UseQueryOptions extends QueryOptions {
+  /**
+   * Save the raw payload to persistent storage on every successful fetch and
+   * rehydrate it on the first mount of a later session. A rehydrated entry is
+   * stale, so a revalidation follows immediately — the screen paints from the
+   * last known truth and the server confirms it. `useQuery` only; feeds and
+   * windowed queries do not persist.
+   */
+  persist?: boolean
+}
+
+/** The storage persisted queries write to (the web Storage interface shape). */
+export interface PersistStorage {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+  removeItem(key: string): void
+  key(index: number): string | null
+  readonly length: number
+}
+
+export interface PersistOptions {
+  /** Defaults to localStorage when available; without one, persist opt-ins no-op. */
+  storage?: PersistStorage
+  /** Storage key namespace; `clearStore()` removes every key under it. */
+  prefix?: string
+}
+
 export type QueryStatus = 'pending' | 'error' | 'success'
 export type FetchStatus = 'fetching' | 'idle'
 
@@ -293,6 +320,8 @@ export interface QueryClientOptions {
   gcTime?: number
   /** The generated `entities` map; without it nothing normalizes (document cache). */
   entities?: EntitiesMap
+  /** Where persisted queries live (storage and key prefix). */
+  persist?: PersistOptions
 }
 
 export interface QuerySnapshot {
@@ -398,6 +427,22 @@ export function createQueryClient<
   const defaultStale = clientOptions.staleTime ?? 20_000
   const defaultGc = clientOptions.gcTime ?? 300_000
   const entityMap = clientOptions.entities
+  const persistStorage =
+    clientOptions.persist?.storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined)
+  const persistPrefix = clientOptions.persist?.prefix ?? 'nimquery:'
+  /** Cache keys opted into persistence — every successful fetch rewrites their entries. */
+  const persistedKeys = new Set<string>()
+
+  if (persistStorage) {
+    onStoreClear(() => {
+      const doomed: string[] = []
+      for (let index = 0; index < persistStorage.length; index++) {
+        const key = persistStorage.key(index)
+        if (key?.startsWith(persistPrefix)) doomed.push(key)
+      }
+      for (const key of doomed) persistStorage.removeItem(key)
+    })
+  }
 
   const fetchedAt = reactive(new Map<string, number>())
   const infiniteFeeds = reactive(new Map<string, { next: string | null; fetchingNext: boolean }>())
@@ -529,6 +574,41 @@ export function createQueryClient<
     }
   }
 
+  function persistWrite(key: string, data: unknown, meta: AnyMeta | null): void {
+    if (!persistStorage || !persistedKeys.has(key)) return
+    if (typeof Blob !== 'undefined' && data instanceof Blob) return
+    const { response: _, ...rest } = meta ?? { response: null }
+    try {
+      persistStorage.setItem(persistPrefix + key, JSON.stringify({ data, meta: meta ? rest : null }))
+    } catch {
+      // Best-effort: a quota or serialization failure never breaks the fetch.
+    }
+  }
+
+  /** Replays a persisted payload through the normal result-write path — entities
+   * normalize, expansion clears apply. `fetchedAt` stays untouched, so the
+   * entry rehydrates STALE and the first observer revalidates immediately. */
+  function rehydrate(key: string, method: Method, path: string, init: unknown): void {
+    if (!persistStorage) return
+    persistedKeys.add(key)
+    if (hasQuery(key)) return
+    const raw = persistStorage.getItem(persistPrefix + key)
+    if (raw === null) return
+    let saved: unknown
+    try {
+      saved = JSON.parse(raw)
+    } catch {
+      saved = undefined
+    }
+    if (!saved || typeof saved !== 'object' || !('data' in saved)) {
+      persistStorage.removeItem(persistPrefix + key)
+      return
+    }
+    const entry = saved as { data: unknown; meta?: Record<string, unknown> | null }
+    recordResult(key, entry.data, storeOptions(method, path, init))
+    if (entry.meta) queryMeta.set(key, { ...entry.meta, response: null })
+  }
+
   function fetchQuery(
     key: string,
     method: Method,
@@ -550,6 +630,7 @@ export function createQueryClient<
         recordResult(key, data, storeOptions(method, path, init))
         if (meta) queryMeta.set(key, meta)
         fetchedAt.set(key, now())
+        persistWrite(key, data, meta)
       }
       return result
     })
@@ -728,7 +809,7 @@ export function createQueryClient<
     method: M,
     path: K,
     init: ReactiveInit<OpsFor<P, M>[K]>,
-    options?: QueryOptions
+    options?: UseQueryOptions
   ): QueryResult<ResponseOf<OpsFor<P, M>[K]>, MetaOf<OpsFor<P, M>[K]>, ErrorOf<OpsFor<P, M>[K]>>
   function useQuery<
     M extends Method,
@@ -738,7 +819,7 @@ export function createQueryClient<
     method: M,
     path: K,
     init: LiteralInitArg<OpsFor<P, M>[K], I>,
-    options?: QueryOptions
+    options?: UseQueryOptions
   ): QueryResult<
     ResolvedResponseOf<OpsFor<P, M>[K], PlainInitOf<I>>,
     MetaOf<OpsFor<P, M>[K]>,
@@ -756,9 +837,9 @@ export function createQueryClient<
     method: M,
     path: K,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ...rest: [init?: unknown, options?: QueryOptions]
+    ...rest: [init?: unknown, options?: UseQueryOptions]
   ): QueryResult<any, any, any> {
-    const [init, options] = rest as [InitInput<unknown> | undefined, QueryOptions | undefined]
+    const [init, options] = rest as [InitInput<unknown> | undefined, UseQueryOptions | undefined]
     const staleTime = options?.staleTime ?? defaultStale
     const gcTime = options?.gcTime ?? defaultGc
 
@@ -842,6 +923,9 @@ export function createQueryClient<
           if (held !== undefined) {
             previous.value = { data: held, meta: queryMeta.get(oldKey) ?? null }
           }
+        }
+        if (options?.persist && resolved.value !== skip) {
+          rehydrate(key.value, method, path as string, resolved.value)
         }
         if (!enabled.value) return
         const promise = run(false)
