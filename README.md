@@ -392,6 +392,38 @@ There are deliberately no `onMutate` or `onSettled` callbacks. A mutation
 resolves a plain result, so the before, after, and error steps are ordinary
 lines of code around `await`.
 
+## Persistence
+
+A query can opt into surviving reloads:
+
+```ts
+const { data } = useQuery('get', '/me', { query: { with: ['image'] } }, { persist: true })
+```
+
+Every successful fetch saves the raw payload and the envelope metadata to
+localStorage. On the first mount of a later session the saved payload replays
+through the normal result-write path, so entities normalize and the data
+renders immediately. The rehydrated entry is stale, which means a
+revalidation follows at once: the screen paints from the last known truth
+and the server confirms it a moment later.
+
+Persistence is per query and meant for the handful of boot-critical reads,
+such as the current user or their settings. It is not an offline store.
+Feeds and windowed queries do not persist, and binary (Blob) payloads are
+skipped.
+
+`createQueryClient` accepts a `persist` option to change where entries live:
+
+```ts
+createQueryClient(api, operations, {
+  entities,
+  persist: { storage: sessionStorage, prefix: 'myapp:' }
+})
+```
+
+`clearStore()` (exported from the package) resets the in-memory cache and
+removes every persisted entry under the prefix. Call it on logout.
+
 ## Hooks
 
 Cross-cutting behavior registers once, globally:
@@ -492,9 +524,121 @@ const issues = validateSchema(schemas, 'Bookable', body)
 const validator = standardSchema(schemas, operations['/bookable'].post.body)
 ```
 
+The full JSON Schema constraint vocabulary is enforced: types, enums,
+nullability, required fields, string lengths and patterns, numeric ranges,
+and item counts. Each issue carries a structured fact rather than only
+prose, with a `kind` and its parameters:
+
+```ts
+{ path: '$.name', kind: 'minLength', limit: 10, message: 'must be at least 10 characters' }
+```
+
+Messages render through a swappable formatter. The built-in English is the
+default; a custom formatter is the localization hook, and since the keyword
+vocabulary is finite it amounts to a dozen messages written once:
+
+```ts
+standardSchema(schemas, body, {
+  message: (issue) => (issue.kind === 'missing' ? t('form.required') : undefined),
+  // form semantics: an emptied text input counts as absent
+  emptyStringAsAbsent: true
+})
+```
+
 `standardSchema` returns an object implementing the
 [Standard Schema](https://standardschema.dev) interface, so it plugs into
-anything that accepts one.
+anything that accepts one. It validates only. A schema's transformed output
+is deliberately ignored, so values are never rewritten on the way through.
+
+## Cookbook
+
+The generated facts are meant to be composed into app-level layers. These
+two sketches show the shape of a spec-informed form and table composable.
+They are deliberately minimal and UI-free: the app owns the rendering and
+the option names, nimquery supplies the facts, the validator, and the
+engine underneath.
+
+### A spec-informed form composable
+
+One operation gives everything a form needs: the body schema drives
+validation, its flattened facts drive rendering (labels get an asterisk
+from `required`, a select gets its options from `enum`), and the typed
+mutation submits. Form state is simply the request body being built.
+
+```ts
+import { reactive, ref } from 'vue'
+import { fieldFacts, standardSchema } from '@nimling/nimquery'
+import { operations } from './api/paths.gen'
+import { schemas } from './api/schemas.gen'
+import { useMutation } from './api'
+
+export function useApiForm(method, path) {
+  const op = operations[path][method]
+  const facts = fieldFacts(schemas, op.body)
+  const validator = standardSchema(schemas, op.body, {
+    emptyStringAsAbsent: true
+    // message: the i18n hook, see Validation
+  })
+
+  const values = reactive({})
+  const errors = ref({})
+  const { mutate } = useMutation(method, path)
+
+  async function submit(params) {
+    const result = await validator['~standard'].validate(values)
+    errors.value = Object.fromEntries(
+      (result.issues ?? []).map((issue) => [issue.path?.join('.'), issue.message])
+    )
+    if (result.issues?.length) return false
+    const { error } = await mutate({ path: params, body: { ...values } })
+    return !error
+  }
+
+  return { values, facts, errors, submit }
+}
+```
+
+A template loops the facts and binds `values[fact.name]` per `fact.type`,
+showing `errors[fact.name]` beside each control. Everything else (layouts,
+custom widgets, wizard steps) is presentation the app layers on top.
+
+### A spec-informed table composable
+
+A list operation's compiled facts say what the table can do: `queryParams`
+declares whether a search box makes sense, `queryEnums` supplies filter
+options, and the envelope metadata carries the total. Reactive inputs go
+into the query init and the engine refetches on change.
+
+```ts
+import { computed, ref } from 'vue'
+import { operations } from './api/paths.gen'
+import { useQuery } from './api'
+
+export function useApiTable(path, limit = 25) {
+  const op = operations[path].get
+  const searchable = op.queryParams?.includes('q') ?? false
+
+  const page = ref(1)
+  const q = ref('')
+
+  const { data: rows, meta, isLoading, isFetching } = useQuery('get', path, () => ({
+    query: {
+      page: page.value,
+      limit,
+      ...(searchable && q.value ? { q: q.value } : {})
+    }
+  }), { keepPreviousData: true })
+
+  const total = computed(() => meta.value?.count ?? rows.value.length)
+  const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
+
+  return { rows, total, page, pageCount, q, searchable, isLoading, isFetching }
+}
+```
+
+For virtualized tables over large datasets, swap the paged query for
+`useWindowedQuery` and feed it the visible index range. The rest of the
+composable stays the same shape.
 
 ## Coverage
 
@@ -663,8 +807,8 @@ Candidates for future versions. The engine works without them today.
 - [ ] Built-in optimistic creates. Manual optimism through the cache API
       covers this today.
 - [ ] Request retries.
-- [ ] Cache persistence and offline support. The cache is in-memory, per
-      session.
+- [ ] Offline support. Persistence covers reload continuity, not working
+      without a network.
 - [ ] A `select`-style transform option. Derive from `data` with a Vue
       `computed` instead.
 
