@@ -80,3 +80,16 @@ export interface Slot {
   parts?: Part[]
 }
 
+export interface Hit {
+  id: string
+  name: string
+  kind?: string
+}
+
+/** Hits keyed by kind and then by id. */
+export type HitIndex = {
+  [key: string]: {
+    [key: string]: Record<string, unknown>
+  }
+}
+

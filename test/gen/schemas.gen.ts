@@ -14,5 +14,7 @@ export const schemas: SchemaTable = {
   "Part": {"type":"object","required":["id","name"],"properties":{"id":{"type":"string","format":"uuid"},"name":{"type":"string"},"widget_id":{"type":"string","format":"uuid"}}},
   "Stats": {"type":"object","properties":{"views":{"type":"integer"}}},
   "Rule": {"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["daily","weekly"]},"interval":{"type":"integer"}}},
-  "Slot": {"type":"object","required":["widget_id","day","label"],"properties":{"widget_id":{"type":"string"},"day":{"type":"string"},"label":{"type":"string"},"parts":{"type":"array","items":{"$ref":"#/components/schemas/Part"}}}}
+  "Slot": {"type":"object","required":["widget_id","day","label"],"properties":{"widget_id":{"type":"string"},"day":{"type":"string"},"label":{"type":"string"},"parts":{"type":"array","items":{"$ref":"#/components/schemas/Part"}}}},
+  "Hit": {"type":"object","required":["id","name"],"properties":{"id":{"type":"string","format":"uuid"},"name":{"type":"string"},"kind":{"type":"string"}}},
+  "HitIndex": {"type":"object","additionalProperties":{"type":"object","additionalProperties":{"type":"object"}}}
 }

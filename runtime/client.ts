@@ -63,7 +63,7 @@ export interface AnyOp {
   body?: unknown
   payload?: PropertyKey
   responses?: Record<PropertyKey, unknown>
-  variants?: { param: string; cases: Record<string, unknown>; default: unknown }
+  variants?: { param: string; in?: 'query' | 'body'; cases: Record<string, unknown>; default: unknown }
   expands?: { param: string; tokens: Record<string, PropertyKey> }
 }
 
@@ -130,9 +130,23 @@ export type OpsFor<P extends PathsBase, M extends Method> = {
  * Intersects keyof OpsFor so a `K extends ListPath<P>` provably satisfies the
  * engine methods' key constraint (no casts at call sites).
  */
+/** The element type of an array; distributes, so a union of arrays yields the union of elements. */
+type ElementOf<T> = T extends readonly (infer E)[] ? E : never
+
+/**
+ * The response when the variant param is not sent: the default member, at the
+ * item level for list operations or as the whole payload otherwise. Equals
+ * ResponseOf for operations without variants.
+ */
+export type DefaultResponseOf<O> = O extends { variants: { default: infer D } }
+  ? [ResponseOf<O>] extends [readonly unknown[]]
+    ? D[]
+    : D
+  : ResponseOf<O>
+
 export type ListPath<P extends PathsBase> = keyof {
   [K in keyof P as P[K] extends { get: infer G }
-    ? ResponseOf<G> extends readonly unknown[]
+    ? DefaultResponseOf<G> extends readonly unknown[]
       ? K
       : never
     : never]: P[K]
@@ -143,9 +157,7 @@ export type ListPath<P extends PathsBase> = keyof {
 
 /** The element type of a list endpoint's GET response. */
 export type ListItemOf<P extends PathsBase, K extends keyof P> = P[K] extends { get: infer G }
-  ? ResponseOf<G> extends readonly (infer E)[]
-    ? E
-    : never
+  ? ElementOf<ResponseOf<G>>
   : never
 
 /** The declared query params of an operation. */
@@ -194,21 +206,29 @@ export type BodyOf<P extends PathsBase, K extends keyof P, M extends Method> = P
  * (getters, refs) fall back to the full declared union — no silent guesses.
  */
 
-/** The union member the init's variant param selects; Fallback when unresolvable. */
+/** The member a concrete param value selects from the declared cases. */
+type SelectedMember<Source, VP extends string, C, D, Fallback> = VP extends keyof Source
+  ? `${Source[VP] & (string | number | boolean)}` extends infer KS extends string
+    ? string extends KS
+      ? Fallback
+      : KS extends keyof C
+        ? C[KS]
+        : D
+    : D
+  : D
+
+/** The union member the init's variant param selects; Fallback when unresolvable.
+ * The param lives in the query string unless the generated fact says `in: "body"`. */
 export type VariantOf<O, I, Fallback> = O extends {
   variants: { param: infer VP extends string; cases: infer C; default: infer D }
 }
-  ? I extends { query: infer Q }
-    ? VP extends keyof Q
-      ? `${Q[VP] & (string | number | boolean)}` extends infer KS extends string
-        ? string extends KS
-          ? Fallback
-          : KS extends keyof C
-            ? C[KS]
-            : D
-        : D
+  ? O extends { variants: { in: 'body' } }
+    ? I extends { body: infer B }
+      ? SelectedMember<B, VP, C, D, Fallback>
       : D
-    : D
+    : I extends { query: infer Q }
+      ? SelectedMember<Q, VP, C, D, Fallback>
+      : D
   : Fallback
 
 /** The item with the init's requested expansion fields made non-optional.
@@ -232,11 +252,9 @@ export type ExpandedItem<Item, O, I> = O extends {
  * declared response as-is. */
 export type ResolvedResponseOf<O, I> = [I] extends [never]
   ? ResponseOf<O>
-  : ResponseOf<O> extends infer R
-    ? R extends readonly (infer E)[]
-      ? ExpandedItem<VariantOf<O, I, E>, O, I>[]
-      : ExpandedItem<VariantOf<O, I, R>, O, I>
-    : never
+  : [ResponseOf<O>] extends [readonly (infer E)[]]
+    ? ExpandedItem<VariantOf<O, I, E>, O, I>[]
+    : ExpandedItem<VariantOf<O, I, ResponseOf<O>>, O, I>
 
 /** The variant-selecting query param of an operation, if it declares one. */
 export type VariantParamOf<O> = O extends { variants: { param: infer VP extends string } }
@@ -245,9 +263,7 @@ export type VariantParamOf<O> = O extends { variants: { param: infer VP extends 
 
 /** The list item type when the variant param is NOT sent (the table default). */
 export type DefaultItemOf<P extends PathsBase, K extends keyof P> = P[K] extends { get: infer G }
-  ? G extends { variants: { default: infer D } }
-    ? D
-    : ListItemOf<P, K>
+  ? ElementOf<DefaultResponseOf<G>>
   : never
 
 type Init<O> = Omit<O, 'responses' | 'payload' | 'variants' | 'expands'> & RequestOptions

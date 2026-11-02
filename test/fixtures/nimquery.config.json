@@ -11,7 +11,11 @@
       }
     ],
     "paths": {
-      "/graph": { "get": false }
+      "/graph": { "get": false },
+      "/lookup": {
+        "get": { "param": "format", "cases": { "distinct": "HitIndex" }, "default": "Hit[]" },
+        "post": { "param": "format", "cases": { "distinct": "HitIndex" }, "default": "Hit[]" }
+      }
     }
   },
   "entities": {

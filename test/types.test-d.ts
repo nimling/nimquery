@@ -16,7 +16,7 @@ import type {
   Paths,
   VariantParamOf
 } from './gen/paths.gen'
-import type { ErrorBody, Factory, Part, Widget, WidgetCompact } from './gen/types.gen'
+import type { ErrorBody, Factory, Hit, HitIndex, Part, Widget, WidgetCompact } from './gen/types.gen'
 
 declare const api: Client<Paths>
 declare const engine: ReturnType<typeof createQueryClient<Paths, EntityTypes>>
@@ -104,6 +104,32 @@ describe('variant resolution through useQuery', () => {
   })
 })
 
+describe('data-level variants (the member is the whole payload)', () => {
+  it('a literal query case resolves the map, no case resolves the list', () => {
+    const index = engine.useQuery('get', '/lookup', { query: { format: 'distinct' } })
+    expectTypeOf(index.data).toEqualTypeOf<ComputedRef<HitIndex | undefined>>()
+    const list = engine.useQuery('get', '/lookup', { query: { q: 'h' } })
+    expectTypeOf(list.data).toEqualTypeOf<ComputedRef<Hit[]>>()
+  })
+
+  it('a body field selects the member on a POST', () => {
+    const index = engine.useQuery('post', '/lookup', { body: { q: 'h', format: 'distinct' } })
+    expectTypeOf(index.data).toEqualTypeOf<ComputedRef<HitIndex | undefined>>()
+    const list = engine.useQuery('post', '/lookup', { body: { q: 'h' } })
+    expectTypeOf(list.data).toEqualTypeOf<ComputedRef<Hit[]>>()
+  })
+
+  it('a getter keeps the full declared union', () => {
+    const query = engine.useQuery('get', '/lookup', () => ({ query: { format: 'distinct' } }))
+    expectTypeOf(query.data).toEqualTypeOf<ComputedRef<Hit[] | HitIndex | undefined>>()
+  })
+
+  it('the raw client returns the declared union; narrow() is its escape', async () => {
+    const result = await api.get('/lookup', { query: { format: 'distinct' } })
+    expectTypeOf(result.data).toEqualTypeOf<Hit[] | HitIndex | null>()
+  })
+})
+
 describe('hydration resolution through useQuery', () => {
   it('literal with-tokens make their fields non-optional (null stays)', () => {
     const query = engine.useQuery('get', '/widget/{id}', {
@@ -143,22 +169,25 @@ describe('mutation types', () => {
 
 describe('fitted spec-shape aliases', () => {
   it('ListPath covers exactly the GET-array endpoints', () => {
-    expectTypeOf<ListPath>().toEqualTypeOf<'/widget' | '/part' | '/special' | '/slot'>()
+    expectTypeOf<ListPath>().toEqualTypeOf<'/widget' | '/part' | '/special' | '/slot' | '/lookup'>()
   })
 
   it('ListItemOf is the declared union, DefaultItemOf the variant default', () => {
     expectTypeOf<ListItemOf<'/widget'>>().toEqualTypeOf<Widget | WidgetCompact>()
     expectTypeOf<DefaultItemOf<'/widget'>>().toEqualTypeOf<Widget>()
     expectTypeOf<DefaultItemOf<'/part'>>().toEqualTypeOf<Part>()
+    expectTypeOf<ListItemOf<'/lookup'>>().toEqualTypeOf<Hit>()
+    expectTypeOf<DefaultItemOf<'/lookup'>>().toEqualTypeOf<Hit>()
   })
 
   it('VariantParamOf names the selecting param; never without one', () => {
     expectTypeOf<VariantParamOf<'/widget'>>().toEqualTypeOf<'compact'>()
     expectTypeOf<VariantParamOf<'/part'>>().toEqualTypeOf<never>()
+    expectTypeOf<VariantParamOf<'/lookup', 'post'>>().toEqualTypeOf<'format'>()
   })
 
   it('BodyPath and BodyOf expose the write surface', () => {
-    expectTypeOf<BodyPath<'post'>>().toEqualTypeOf<'/widget' | '/search'>()
+    expectTypeOf<BodyPath<'post'>>().toEqualTypeOf<'/widget' | '/search' | '/lookup'>()
     expectTypeOf<BodyOf<'post', '/widget'>['name']>().toEqualTypeOf<string>()
     expectTypeOf<BodyOf<'put', '/widget/{id}'>['description']>().toEqualTypeOf<
       string | null | undefined
@@ -404,7 +433,9 @@ describe('coverage types', () => {
       '/status': { get: { skipped: 'infra endpoint' } },
       '/graph': { get: { tested: 'graph.spec.ts' } },
       '/special': { get: { tested: 'special.spec.ts' } },
-      '/slot': { get: { tested: 'slots.spec.ts' } }
+      '/slot': { get: { tested: 'slots.spec.ts' } },
+      '/lookup': { get: { tested: 'lookup.spec.ts' }, post: { tested: 'lookup.spec.ts' } },
+      '/lookup/raw': { get: { skipped: 'inline union member' } }
     }
     expectTypeOf(coverage(operations, manifest).missing).toEqualTypeOf<
       { method: string; path: string }[]
