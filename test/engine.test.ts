@@ -745,3 +745,36 @@ describe('compound keys and document expansion', () => {
     expect(list.data.value[0].label).toBe('A')
   })
 })
+
+describe('data-level variants', () => {
+  const hit = { id: 'h1', name: 'Hit One' }
+  const index = { gadget: { h1: hit } }
+
+  it('the selected member decides the array default and the storage mode', async () => {
+    const { engine } = setup((url) =>
+      url.searchParams.get('format') === 'distinct' ? envelope(index) : envelope([hit])
+    )
+    const list = inScope(() => engine.useQuery('get', '/lookup', { query: { q: 'h' } }))
+    const map = inScope(() => engine.useQuery('get', '/lookup', { query: { q: 'h', format: 'distinct' } }))
+    expect(list.data.value).toEqual([])
+    expect(map.data.value).toBeUndefined()
+    await flush()
+    expect(list.data.value).toEqual([hit])
+    expect(map.data.value).toEqual(index)
+    expect(inspectStore().entities).toHaveLength(0)
+  })
+
+  it('a body-field variant reads the request body', async () => {
+    const { engine } = setup(async (_url, init) => {
+      const body = JSON.parse(String(init.body ?? '{}')) as { format?: string }
+      return body.format === 'distinct' ? envelope(index) : envelope([hit])
+    })
+    const map = inScope(() => engine.useQuery('post', '/lookup', { body: { q: 'h', format: 'distinct' } }))
+    const list = inScope(() => engine.useQuery('post', '/lookup', { body: { q: 'h' } }))
+    expect(map.data.value).toBeUndefined()
+    expect(list.data.value).toEqual([])
+    await flush()
+    expect(map.data.value).toEqual(index)
+    expect(list.data.value).toEqual([hit])
+  })
+})

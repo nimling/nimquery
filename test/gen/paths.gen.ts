@@ -8,6 +8,7 @@ export type Paths = {
       payload: "data"
       variants: {
         param: "compact"
+        in: "query"
         cases: { "true": t.WidgetCompact }
         default: t.Widget
       }
@@ -133,6 +134,7 @@ export type Paths = {
       payload: "data"
       variants: {
         param: "view"
+        in: "query"
         cases: { "lite": t.WidgetCompact }
         default: t.Widget
       }
@@ -154,18 +156,63 @@ export type Paths = {
       }
     }
   }
+  "/lookup": {
+    get: {
+      query?: { q?: string; format?: "distinct"; page?: number; limit?: number }
+      payload: "data"
+      variants: {
+        param: "format"
+        in: "query"
+        cases: { "distinct": t.HitIndex }
+        default: t.Hit[]
+      }
+      responses: {
+        200: Omit<t.Envelope, "data"> & { data: t.Hit[] | t.HitIndex }
+      }
+    }
+    post: {
+      query?: { page?: number; limit?: number }
+      body: {
+        q?: string
+        format?: "distinct"
+      }
+      payload: "data"
+      variants: {
+        param: "format"
+        in: "body"
+        cases: { "distinct": t.HitIndex }
+        default: t.Hit[]
+      }
+      responses: {
+        200: Omit<t.Envelope, "data"> & { data: t.Hit[] | t.HitIndex }
+      }
+    }
+  }
+  "/lookup/raw": {
+    get: {
+      query?: { format?: "distinct" }
+      payload: "data"
+      responses: {
+        200: Omit<t.Envelope, "data"> & { data: t.Hit[] | ({
+          total?: number
+        }) }
+      }
+    }
+  }
 }
 
 export const operations = {
-  "/widget": { get: { array: true, resource: null, queryParams: ["q","page","limit","compact","status","ids","with"], queryEnums: {"status":["draft","active","retired"],"with":["part","factory","stat"]}, queryArrays: ["ids","with"], payload: "data", responses: {"200":{"allOf":[{"$ref":"#/components/schemas/Envelope"},{"type":"object","properties":{"data":{"type":"array","items":{"oneOf":[{"$ref":"#/components/schemas/Widget"},{"$ref":"#/components/schemas/WidgetCompact"}]}}}}]},"400":{"$ref":"#/components/schemas/ErrorBody"},"401":{"$ref":"#/components/schemas/ErrorBody"}}, variants: {"param":"compact","cases":{"true":"WidgetCompact"},"default":"Widget"} }, post: { array: false, resource: "Widget", queryParams: ["q"], payload: "data", body: {"type":"object","required":["name"],"properties":{"name":{"type":"string"},"description":{"type":"string","nullable":true},"status":{"$ref":"#/components/schemas/WidgetStatus"},"tags":{"type":"array","items":{"type":"string"},"maxItems":3},"rules":{"oneOf":[{"$ref":"#/components/schemas/Rule"},{"type":"array","items":{"$ref":"#/components/schemas/Rule"}}]},"serial":{"type":"string","minLength":5,"maxLength":10,"pattern":"^[A-Z]"},"priority":{"type":"integer","minimum":1,"maximum":10}}}, responses: {"201":{"allOf":[{"$ref":"#/components/schemas/Envelope"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/Widget"}}}]},"400":{"$ref":"#/components/schemas/ErrorBody"}} } },
+  "/widget": { get: { array: true, resource: null, queryParams: ["q","page","limit","compact","status","ids","with"], queryEnums: {"status":["draft","active","retired"],"with":["part","factory","stat"]}, queryArrays: ["ids","with"], payload: "data", responses: {"200":{"allOf":[{"$ref":"#/components/schemas/Envelope"},{"type":"object","properties":{"data":{"type":"array","items":{"oneOf":[{"$ref":"#/components/schemas/Widget"},{"$ref":"#/components/schemas/WidgetCompact"}]}}}}]},"400":{"$ref":"#/components/schemas/ErrorBody"},"401":{"$ref":"#/components/schemas/ErrorBody"}}, variants: {"param":"compact","in":"query","cases":{"true":"WidgetCompact"},"default":"Widget"} }, post: { array: false, resource: "Widget", queryParams: ["q"], payload: "data", body: {"type":"object","required":["name"],"properties":{"name":{"type":"string"},"description":{"type":"string","nullable":true},"status":{"$ref":"#/components/schemas/WidgetStatus"},"tags":{"type":"array","items":{"type":"string"},"maxItems":3},"rules":{"oneOf":[{"$ref":"#/components/schemas/Rule"},{"type":"array","items":{"$ref":"#/components/schemas/Rule"}}]},"serial":{"type":"string","minLength":5,"maxLength":10,"pattern":"^[A-Z]"},"priority":{"type":"integer","minimum":1,"maximum":10}}}, responses: {"201":{"allOf":[{"$ref":"#/components/schemas/Envelope"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/Widget"}}}]},"400":{"$ref":"#/components/schemas/ErrorBody"}} } },
   "/widget/{id}": { get: { array: false, resource: "Widget", queryParams: ["with"], queryEnums: {"with":["part","factory","stat"]}, queryArrays: ["with"], payload: "data", responses: {"200":{"allOf":[{"$ref":"#/components/schemas/Envelope"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/Widget"}}}]},"404":{"$ref":"#/components/schemas/ErrorBody"}}, expands: {"param":"with","tokens":{"part":[{"field":"parts","empty":"array"}],"factory":[{"field":"factory","empty":"null"}],"stat":[{"field":"stats","empty":"clear"}]}} }, put: { array: false, resource: "Widget", payload: "data", body: {"type":"object","properties":{"name":{"type":"string"},"description":{"type":"string","nullable":true}}}, responses: {"200":{"allOf":[{"$ref":"#/components/schemas/Envelope"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/Widget"}}}]},"404":{"$ref":"#/components/schemas/ErrorBody"}} }, delete: { array: false, resource: "Widget", payload: "data", responses: {"200":{"allOf":[{"$ref":"#/components/schemas/Envelope"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/Widget"}}}]},"404":{"$ref":"#/components/schemas/ErrorBody"}} } },
   "/widget/{id}/data": { get: { array: false, resource: null, responses: {"200":{},"404":{"$ref":"#/components/schemas/ErrorBody"}} }, put: { array: false, resource: "Widget", contentType: "multipart/form-data", payload: "data", responses: {"200":{"allOf":[{"$ref":"#/components/schemas/Envelope"},{"type":"object","properties":{"data":{"$ref":"#/components/schemas/Widget"}}}]}} } },
   "/part": { get: { array: true, resource: "Part", responses: {"200":{"type":"array","items":{"$ref":"#/components/schemas/Part"}}} } },
   "/search": { post: { array: true, resource: "Widget", queryParams: ["page","limit"], payload: "data", body: {"type":"object","properties":{"q":{"type":"string"},"ids":{"type":"array","items":{"type":"string"}}}}, responses: {"200":{"allOf":[{"$ref":"#/components/schemas/Envelope"},{"type":"object","properties":{"data":{"type":"array","items":{"$ref":"#/components/schemas/Widget"}}}}]}} } },
   "/status": { get: { array: false, resource: null, payload: "data", error: "error", responses: {"200":{"allOf":[{"$ref":"#/components/schemas/XEnvelope"},{"type":"object","properties":{"data":{"type":"string"}}}]}} } },
   "/graph": { get: { array: false, resource: null, queryParams: ["format","compact"], queryEnums: {"format":["node","link"]}, payload: "data", responses: {"200":{"allOf":[{"$ref":"#/components/schemas/Envelope"},{"type":"object","properties":{"data":{"oneOf":[{"$ref":"#/components/schemas/Widget"},{"$ref":"#/components/schemas/Factory"}]}}}]}} } },
-  "/special": { get: { array: true, resource: null, queryParams: ["view"], queryEnums: {"view":["full","lite"]}, payload: "data", responses: {"200":{"allOf":[{"$ref":"#/components/schemas/Envelope"},{"type":"object","properties":{"data":{"type":"array","items":{"oneOf":[{"$ref":"#/components/schemas/Widget"},{"$ref":"#/components/schemas/WidgetCompact"}]}}}}]}}, variants: {"param":"view","cases":{"lite":"WidgetCompact"},"default":"Widget"} } },
-  "/slot": { get: { array: true, resource: "Slot", queryParams: ["include"], queryEnums: {"include":["part"]}, queryArrays: ["include"], payload: "data", responses: {"200":{"allOf":[{"$ref":"#/components/schemas/Envelope"},{"type":"object","properties":{"data":{"type":"array","items":{"$ref":"#/components/schemas/Slot"}}}}]}}, expands: {"param":"include","tokens":{"part":[{"field":"parts","empty":"array"}]}} } }
+  "/special": { get: { array: true, resource: null, queryParams: ["view"], queryEnums: {"view":["full","lite"]}, payload: "data", responses: {"200":{"allOf":[{"$ref":"#/components/schemas/Envelope"},{"type":"object","properties":{"data":{"type":"array","items":{"oneOf":[{"$ref":"#/components/schemas/Widget"},{"$ref":"#/components/schemas/WidgetCompact"}]}}}}]}}, variants: {"param":"view","in":"query","cases":{"lite":"WidgetCompact"},"default":"Widget"} } },
+  "/slot": { get: { array: true, resource: "Slot", queryParams: ["include"], queryEnums: {"include":["part"]}, queryArrays: ["include"], payload: "data", responses: {"200":{"allOf":[{"$ref":"#/components/schemas/Envelope"},{"type":"object","properties":{"data":{"type":"array","items":{"$ref":"#/components/schemas/Slot"}}}}]}}, expands: {"param":"include","tokens":{"part":[{"field":"parts","empty":"array"}]}} } },
+  "/lookup": { get: { array: true, resource: null, queryParams: ["q","format","page","limit"], queryEnums: {"format":["distinct"]}, payload: "data", responses: {"200":{"allOf":[{"$ref":"#/components/schemas/Envelope"},{"type":"object","properties":{"data":{"oneOf":[{"type":"array","items":{"$ref":"#/components/schemas/Hit"}},{"$ref":"#/components/schemas/HitIndex"}]}}}]}}, variants: {"param":"format","in":"query","cases":{"distinct":"HitIndex"},"default":"Hit[]"} }, post: { array: true, resource: null, queryParams: ["page","limit"], payload: "data", body: {"type":"object","properties":{"q":{"type":"string"},"format":{"type":"string","enum":["distinct"]}}}, responses: {"200":{"allOf":[{"$ref":"#/components/schemas/Envelope"},{"type":"object","properties":{"data":{"oneOf":[{"type":"array","items":{"$ref":"#/components/schemas/Hit"}},{"$ref":"#/components/schemas/HitIndex"}]}}}]}}, variants: {"param":"format","in":"body","cases":{"distinct":"HitIndex"},"default":"Hit[]"} } },
+  "/lookup/raw": { get: { array: false, resource: null, queryParams: ["format"], queryEnums: {"format":["distinct"]}, payload: "data", responses: {"200":{"allOf":[{"$ref":"#/components/schemas/Envelope"},{"type":"object","properties":{"data":{"oneOf":[{"type":"array","items":{"$ref":"#/components/schemas/Hit"}},{"type":"object","properties":{"total":{"type":"integer"}}}]}}}]}} } }
 } as const
 
 export const entities = {
@@ -199,7 +246,7 @@ export type ListPath = _ListPath<Paths>
 export type ListItemOf<K extends ListPath> = _ListItemOf<Paths, K>
 /** The list item type when the variant param is not sent (table default). */
 export type DefaultItemOf<K extends ListPath> = _DefaultItemOf<Paths, K>
-/** The variant-selecting query param of an operation, if it declares one. */
+/** The variant-selecting param of an operation (query or body field), if it declares one. */
 export type VariantParamOf<K extends keyof Paths, M extends _Method = 'get'> = Paths[K] extends Record<
   M,
   infer O

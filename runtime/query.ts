@@ -306,8 +306,30 @@ export interface OperationInfo {
   payload?: string
   /** Declared response schemas by status code. */
   responses?: Record<string, SchemaObject>
-  variants?: { param: string; cases: Record<string, string>; default: string }
+  variants?: { param: string; in?: 'query' | 'body'; cases: Record<string, string>; default: string }
   expands?: { param: string; tokens: Record<string, readonly RequestedField[]> }
+}
+
+type VariantFact = NonNullable<OperationInfo['variants']>
+
+/** The member name the init selects: the case matching the param value, else the default. */
+function selectedVariant(variants: VariantFact, init: unknown): string {
+  const source =
+    variants.in === 'body'
+      ? (init as { body?: Record<string, unknown> } | undefined)?.body
+      : (init as { query?: Record<string, unknown> } | undefined)?.query
+  const value = source?.[variants.param]
+  return value === undefined ? variants.default : (variants.cases[String(value)] ?? variants.default)
+}
+
+/** Whether the member the init selects is an array, for data-level variants
+ * (members spelled `Name[]`); item-level variants keep the op's static flag. */
+function selectsArray(info: OperationInfo, init: unknown): boolean {
+  const variants = info.variants
+  if (variants && [...Object.values(variants.cases), variants.default].some((m) => m.endsWith('[]'))) {
+    return selectedVariant(variants, init).endsWith('[]')
+  }
+  return info.array
 }
 
 export type OperationsMap = Record<string, Record<string, OperationInfo>>
@@ -556,12 +578,7 @@ export function createQueryClient<
     const info = operationInfo(method, path)
     if (!info) return undefined
     let name = info.resource
-    if (info.variants) {
-      const value = (init as { query?: Record<string, unknown> } | undefined)?.query?.[
-        info.variants.param
-      ]
-      name = value === undefined ? info.variants.default : (info.variants.cases[String(value)] ?? info.variants.default)
-    }
+    if (info.variants) name = selectedVariant(info.variants, init).replace(/\[\]$/, '')
     if (!name) return undefined
     const declared = entityMap[name]
     return declared ? { name, key: declared.key } : undefined
@@ -850,11 +867,12 @@ export function createQueryClient<
         ? `${method} ${path as string} @skip`
         : makeKey(method, path as string, resolved.value as { path?: unknown; query?: unknown; body?: unknown })
     )
-    const isArrayRoute = operationInfo(method, path as string)?.array === true
+    const info = operationInfo(method, path as string)
     const previous = shallowRef<{ data: unknown; meta: AnyMeta | null } | null>(null)
     const data = computed(() => {
       const value = readResult<ResponseOf<OpsFor<P, M>[K]>>(key.value)
       const held = value === undefined && options?.keepPreviousData ? previous.value?.data : value
+      const isArrayRoute = info ? selectsArray(info, resolved.value === skip ? undefined : resolved.value) : false
       return (held === undefined && isArrayRoute ? [] : held) as QueryData<ResponseOf<OpsFor<P, M>[K]>>
     })
     const meta = computed(() => {

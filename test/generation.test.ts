@@ -81,6 +81,15 @@ describe('generated types (text-level facts)', () => {
     expect(graph).not.toContain('variants')
   })
 
+  it('names an inline array member and records where the variant param lives', () => {
+    expect(paths).toContain('in: "query"')
+    expect(paths).toContain('in: "body"')
+    expect(paths).toContain('cases: { "distinct": t.HitIndex }')
+    expect(paths).toContain('default: t.Hit[]')
+    expect(paths).toMatch(/"\/lookup": \{ get: \{ array: true/)
+    expect(paths).toMatch(/post: \{ array: true, resource: null, queryParams: \["page","limit"\][^\n]*"in":"body"/)
+  })
+
   it('excludes clear-kind fields from the expands type map, and names the param', () => {
     expect(paths).toContain('param: "with"')
     expect(paths).toContain('tokens: { "part": "parts"; "factory": "factory" }')
@@ -148,7 +157,19 @@ describe('config validation (fatal, names the operation)', () => {
           paths: { '/part': { get: { param: 'compact', cases: {}, default: 'Part' } } }
         }
       })
-    ).toThrow(/GET \/part does not declare query param "compact"/)
+    ).toThrow(/GET \/part does not declare "compact" as a query param or body field/)
+  })
+
+  it('rejects a variant on a union with an inline member it cannot name', () => {
+    expect(() =>
+      emitWith({
+        variants: {
+          paths: {
+            '/lookup/raw': { get: { param: 'format', cases: { distinct: 'HitIndex' }, default: 'Hit[]' } }
+          }
+        }
+      })
+    ).toThrow(/GET \/lookup\/raw union member 2 is an inline shape with no name/)
   })
 
   it('rejects a case member outside the declared union', () => {

@@ -176,6 +176,22 @@ function paramsIn(op, where) {
   return (op.parameters ?? []).filter((p) => p.in === where)
 }
 
+/**
+ * The name a variant declaration can use for a union member: the component
+ * name for a $ref, `Name[]` for an inline array of a component (any depth).
+ * Any other inline shape has no name and yields null, which the variants
+ * block reports when a declaration targets that operation.
+ */
+function memberName(schema) {
+  if (!schema || typeof schema !== 'object') return null
+  if (schema.$ref) return refName(schema.$ref)
+  if (schema.type === 'array' && schema.items) {
+    const inner = memberName(schema.items)
+    return inner ? `${inner}[]` : null
+  }
+  return null
+}
+
 function unionMembers(op, spec, envelopes) {
   const schema = pickResponseSchema(op)
   if (!schema) return []
@@ -185,9 +201,22 @@ function unionMembers(op, spec, envelopes) {
     payload = payload.items ?? (payload.allOf ?? []).find(isArraySchema)?.items ?? {}
   }
   const members = payload.oneOf ?? payload.anyOf
-  if (members) return members.map((m) => (m.$ref ? refName(m.$ref) : null)).filter(Boolean)
+  if (members) return members.map(memberName)
   if (payload.$ref) return [refName(payload.$ref)]
   return []
+}
+
+/** Top-level field names of the JSON request body, through $ref and allOf. */
+function bodyFieldNames(op, spec) {
+  const names = new Set()
+  const walk = (schema, depth) => {
+    if (!schema || typeof schema !== 'object' || depth > 8) return
+    if (schema.$ref) return walk(spec.components?.schemas?.[refName(schema.$ref)], depth + 1)
+    for (const part of schema.allOf ?? []) walk(part, depth + 1)
+    for (const name of Object.keys(schema.properties ?? {})) names.add(name)
+  }
+  walk(op.requestBody?.content?.['application/json']?.schema, 0)
+  return [...names]
 }
 
 function globMatch(pattern, name) {
@@ -246,6 +275,7 @@ function resolveConfigFacts(spec, envelopes, config) {
         merged,
         params: queryParams,
         paramNames: queryParams.map((p) => p.name),
+        bodyFields: bodyFieldNames(merged, spec),
         resource: responseResource(merged, spec, envelopes),
         members: unionMembers(merged, spec, envelopes)
       })
@@ -326,7 +356,9 @@ function resolveConfigFacts(spec, envelopes, config) {
         decl = pathSide
       } else {
         const matching = vrules.filter(
-          (rule) => (!rule.method || rule.method === entry.method) && entry.paramNames.includes(rule.param)
+          (rule) =>
+            (!rule.method || rule.method === entry.method) &&
+            (entry.paramNames.includes(rule.param) || entry.bodyFields.includes(rule.param))
         )
         if (matching.length > 1) {
           errors.push(
@@ -338,8 +370,20 @@ function resolveConfigFacts(spec, envelopes, config) {
       }
     }
     if (!decl) continue
-    if (!entry.paramNames.includes(decl.param)) {
-      errors.push(`variants: ${label} does not declare query param "${decl.param}"`)
+    const where = entry.paramNames.includes(decl.param)
+      ? 'query'
+      : entry.bodyFields.includes(decl.param)
+        ? 'body'
+        : null
+    if (!where) {
+      errors.push(`variants: ${label} does not declare "${decl.param}" as a query param or body field`)
+      continue
+    }
+    const unnamed = entry.members.indexOf(null)
+    if (unnamed !== -1) {
+      errors.push(
+        `variants: ${label} union member ${unnamed + 1} is an inline shape with no name — give it a component`
+      )
       continue
     }
     if (!entry.members.length) {
@@ -360,7 +404,7 @@ function resolveConfigFacts(spec, envelopes, config) {
     }
     const fallback = resolveMember(decl.default, entry.members, used, label, 'default')
     if (failed || !fallback) continue
-    variantsByOp.set(`${entry.path}|${entry.method}`, { param: decl.param, cases, default: fallback })
+    variantsByOp.set(`${entry.path}|${entry.method}`, { param: decl.param, in: where, cases, default: fallback })
   }
 
   /* ---- expansions: op-scoped rules, each carrying its component maps ---- */
@@ -523,7 +567,7 @@ export function emitPaths(spec, envelopes, config = {}) {
           .map(([key, member]) => `${JSON.stringify(key)}: ${PREFIX}${member}`)
           .join('; ')
         parts.push(
-          `      variants: {\n        param: ${JSON.stringify(variant.param)}\n        cases: { ${caseFields} }\n        default: ${PREFIX}${variant.default}\n      }`
+          `      variants: {\n        param: ${JSON.stringify(variant.param)}\n        in: ${JSON.stringify(variant.in)}\n        cases: { ${caseFields} }\n        default: ${PREFIX}${variant.default}\n      }`
         )
       }
       if (expands) {
@@ -583,7 +627,10 @@ export function emitPaths(spec, envelopes, config = {}) {
         : ''
       const variantsPart = variant ? `, variants: ${JSON.stringify(variant)}` : ''
       const expandsPart = expands ? `, expands: ${JSON.stringify(expands)}` : ''
-      routeMethods.push(`${method}: { array: ${responseIsArray(merged, spec, envelopes)}, resource: ${resource ? JSON.stringify(resource) : 'null'}${contentType}${queryParamsPart}${queryEnumsPart}${queryArraysPart}${envelopePart}${bodySchemaPart}${responsesPart}${variantsPart}${expandsPart} }`)
+      // A data-level variant op is a list when the member sent without the
+      // param is an array; the engine re-decides per request from the init.
+      const isArray = responseIsArray(merged, spec, envelopes) || variant?.default.endsWith('[]') === true
+      routeMethods.push(`${method}: { array: ${isArray}, resource: ${resource ? JSON.stringify(resource) : 'null'}${contentType}${queryParamsPart}${queryEnumsPart}${queryArraysPart}${envelopePart}${bodySchemaPart}${responsesPart}${variantsPart}${expandsPart} }`)
     }
 
     if (methods.length) {
@@ -629,7 +676,7 @@ export type ListPath = _ListPath<Paths>
 export type ListItemOf<K extends ListPath> = _ListItemOf<Paths, K>
 /** The list item type when the variant param is not sent (table default). */
 export type DefaultItemOf<K extends ListPath> = _DefaultItemOf<Paths, K>
-/** The variant-selecting query param of an operation, if it declares one. */
+/** The variant-selecting param of an operation (query or body field), if it declares one. */
 export type VariantParamOf<K extends keyof Paths, M extends _Method = 'get'> = Paths[K] extends Record<
   M,
   infer O
