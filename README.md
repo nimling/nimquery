@@ -144,6 +144,23 @@ A variant can only select among members the operation already declares. In the
 example above, the `*Compact` glob and the `"rest"` keyword must each match
 exactly one union member per operation.
 
+Members are named by their component. A member that is an inline array of a
+component is written with a suffix, `Search[]`, so a response declared as
+"an array of Search or a SearchDistinct map" is selected like this:
+
+```json
+"paths": {
+  "/search": {
+    "post": { "param": "format", "cases": { "distinct": "SearchDistinct" }, "default": "Search[]" }
+  }
+}
+```
+
+The parameter may be a query parameter or a field of the request body; the
+generator records which, and the engine reads the value from the same place.
+Any other inline member has no name, and a declaration that targets such an
+operation fails with a message asking for a component.
+
 ### entities
 
 Being listed under `entities` is what makes a component an entity: a record
