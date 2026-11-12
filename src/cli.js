@@ -28,13 +28,15 @@ for (let i = 0; i < args.length; i++) {
 }
 const [specArg, outArg] = positional
 
-if (!specArg) {
+const usage = () => {
   console.error(
-    'usage: nimquery <spec.json> [out-dir] [--config nimquery.config.json] [--envelope Component:payloadProp]\n' +
-      '       nimquery manifest <manifest-file.ts> [paths.gen.ts]'
+    'usage: nimquery [spec.json | https://host/spec.json] [out-dir] [--config nimquery.config.json] [--envelope Component:payloadProp]\n' +
+      '       nimquery manifest <manifest-file.ts> [paths.gen.ts]\n' +
+      '       (the spec may be omitted when the config names one under "spec")'
   )
   process.exit(1)
 }
+if (!specArg && !(configArg || existsSync(resolve('nimquery.config.json')))) usage()
 
 /* The consumer's assertions about ITS api (envelopes, variants, entities, expansions)
  * live in a committed config next to the generated output; the CLI stays a
@@ -99,7 +101,56 @@ if (specArg === 'manifest') {
 }
 
 const envelopes = cliEnvelopes.length ? cliEnvelopes : (config.envelopes ?? [])
-let spec = JSON.parse(readFileSync(resolve(specArg), 'utf8'))
+
+/* The spec comes from a file or a URL. When the config names a `spec` file,
+ * a fetched spec is saved there so the repository keeps the input of record,
+ * and a run without a spec argument reads that file. */
+if (config.spec !== undefined && typeof config.spec !== 'string') {
+  console.error('nimquery: config "spec" must be a file path')
+  process.exit(1)
+}
+const specFile = config.spec ? resolve(dirname(configPath), config.spec) : null
+const specSource = specArg ?? specFile
+if (!specSource) usage()
+
+let specText
+if (/^https?:\/\//.test(specSource)) {
+  let response
+  try {
+    response = await fetch(specSource)
+  } catch (cause) {
+    console.error(`nimquery: cannot fetch spec ${specSource}: ${cause.cause?.message ?? cause.message}`)
+    process.exit(1)
+  }
+  if (!response.ok) {
+    console.error(`nimquery: cannot fetch spec ${specSource}: HTTP ${response.status}`)
+    process.exit(1)
+  }
+  specText = await response.text()
+} else {
+  try {
+    specText = readFileSync(resolve(specSource), 'utf8')
+  } catch (cause) {
+    console.error(`nimquery: cannot read spec ${specSource}: ${cause.message}`)
+    process.exit(1)
+  }
+}
+let spec
+try {
+  spec = JSON.parse(specText)
+} catch (cause) {
+  console.error(`nimquery: spec ${specSource} is not JSON: ${cause.message}`)
+  process.exit(1)
+}
+if (!spec?.openapi || typeof spec.paths !== 'object') {
+  console.error(`nimquery: spec ${specSource} is not an OpenAPI document (no "openapi" and "paths")`)
+  process.exit(1)
+}
+if (specFile && specSource !== specFile) {
+  mkdirSync(dirname(specFile), { recursive: true })
+  writeFileSync(specFile, specText)
+  console.error(`nimquery: saved spec -> ${specFile}`)
+}
 
 /* Overlays are the consumer's spec corrections while upstream catches up:
  * standard OpenAPI Overlay documents, applied in order before anything reads

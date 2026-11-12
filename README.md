@@ -16,21 +16,33 @@ operation, instead of producing wrong types.
 
 ## Getting started
 
-Generate a client from a bundled spec:
+Generate a client from a bundled spec, given as a file or a URL:
 
 ```
 pnpm exec nimquery spec.json src/api
+pnpm exec nimquery https://api.example.com/spec.json src/api
 ```
 
 Optionally wire this up as a script:
 
 ```json
-{ "scripts": { "generate:api": "nimquery spec.json src/api" } }
+{ "scripts": { "generate:api": "nimquery https://api.example.com/spec.json src/api" } }
 ```
 
 The input is a single OpenAPI 3 JSON file with component schemas under
 `components.schemas` (referenced with `$ref`) and shared parameters already
-inlined into each operation. Nimo or any standard bundler can produce this format.
+inlined into each operation. Nimo or any standard bundler can produce this
+format, and a server that serves its own bundled spec is a fine source.
+
+A spec fetched from a URL is only as reproducible as the server behind it.
+Naming a `spec` file in the config keeps a copy in the repository: a run with
+a URL saves what it fetched there, and a run with no spec argument generates
+from that file.
+
+```
+pnpm exec nimquery https://api.example.com/spec.json   # refresh the copy and generate
+pnpm exec nimquery                                      # regenerate from the copy
+```
 
 Create the client once:
 
@@ -76,9 +88,10 @@ binary fields become `Blob | File`.
 ## Working with a generated client
 
 The generated files are a function of two inputs, the bundled spec and
-`nimquery.config.json`. Keep both in the repository next to the output and
-regenerate with one script, so every checkout produces the same files and a
-hand edit shows up as a diff on the next run.
+`nimquery.config.json`. Keep both in the repository next to the output (the
+`spec` config entry does this for a fetched spec) and regenerate with one
+script, so every checkout produces the same files and a hand edit shows up
+as a diff on the next run.
 
 When a generated type disagrees with what the server actually sends, do not
 edit the generated file. Work out which input is wrong:
@@ -109,6 +122,7 @@ and every section is optional.
 ```json
 {
   "outDir": "src/api",
+  "spec": "src/api/spec.json",
   "overlays": ["spec-overlay.json"],
   "envelopes": [{ "component": "ReturnObject", "payload": "data" }],
   "variants": {
