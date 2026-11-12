@@ -73,6 +73,32 @@ Types follow the schema. The `required` list decides which fields are
 optional, `nullable` adds `| null`, date fields accept `string | Date`, and
 binary fields become `Blob | File`.
 
+## Working with a generated client
+
+The generated files are a function of two inputs, the bundled spec and
+`nimquery.config.json`. Keep both in the repository next to the output and
+regenerate with one script, so every checkout produces the same files and a
+hand edit shows up as a diff on the next run.
+
+When a generated type disagrees with what the server actually sends, do not
+edit the generated file. Work out which input is wrong:
+
+1. Check what the server actually sends and accepts. The wire is the truth,
+   not the server's own type declarations and not the spec. A field that may
+   be null on input is not the same as a field that is nullable on output.
+2. If the spec is wrong, fix the spec. With write access to the backend, that
+   is a spec change and a fresh bundle. Without it, add an overlay action (see
+   [overlays](#overlays)) and propose the same change upstream.
+3. If the spec is right but cannot say what the type needs, such as which
+   response variant a parameter selects or which fields an expansion fills,
+   that is a config declaration.
+4. Regenerate. Every declaration is checked against the spec and a wrong one
+   fails the run.
+
+A type that still reads too wide after this, for example a reactive init that
+cannot resolve a variant, is narrowed at the call site with `narrow()`, never
+in the generated file.
+
 ## Configuration
 
 The CLI looks for `nimquery.config.json` in the working directory, or takes a
@@ -83,6 +109,7 @@ and every section is optional.
 ```json
 {
   "outDir": "src/api",
+  "overlays": ["spec-overlay.json"],
   "envelopes": [{ "component": "ReturnObject", "payload": "data" }],
   "variants": {
     "rules": [
@@ -188,6 +215,57 @@ engine stores an empty value instead of keeping a stale one.
 
 Each rule carries its own component maps, so an API where some endpoints use
 `with` and others use `include` declares one rule per parameter.
+
+### overlays
+
+A spec is sometimes wrong about the wire: a field the server always sends is
+missing, a nullable value is declared non-nullable, a list operation lacks
+its pagination parameters. The right fix is upstream, and when it is close,
+waiting for it is the simplest path. When it is not, an overlay lets work
+continue against the corrected spec in a committed, reviewable form, and
+because an action that no longer matches fails the run, the correction
+announces itself the moment upstream makes it unnecessary.
+
+An overlay is an [OpenAPI Overlay](https://spec.openapis.org/overlay/v1.0.0)
+document: a list of actions, each with a JSONPath `target` and either an
+`update` to merge in or `remove: true`. The files listed under `overlays` are
+applied in order, before anything else reads the spec.
+
+```json
+{
+  "overlay": "1.0.0",
+  "info": { "title": "Corrections pending upstream", "version": "1" },
+  "actions": [
+    {
+      "target": "$.components.schemas.Bookable.properties.description",
+      "description": "The server sends null when the description is unset",
+      "update": { "nullable": true }
+    },
+    {
+      "target": "$.paths['/bookable'].get.parameters",
+      "description": "The list is paginated but the spec declares no page parameter",
+      "update": [{ "$ref": "#/components/parameters/Page" }]
+    },
+    {
+      "target": "$.components.schemas.Bookable.properties.legacy_id",
+      "description": "Never present on the wire",
+      "remove": true
+    }
+  ]
+}
+```
+
+Merging follows the overlay specification: objects merge key by key, arrays
+receive the update appended, scalars are replaced. Targets support child
+access in dot or bracket form, `*` wildcards, numeric indexes, recursive
+descent with `..`, and the equality filter `[?@.name=='q']`.
+
+One rule is stricter than the specification. An action whose target matches
+nothing fails the run. A target that stops matching usually means upstream
+has fixed the spec and the action should be deleted, so the overlay shrinks
+as fixes land instead of silently rotting. Each action's `description` is the
+place to say what the server really does, which is also the text to put in
+the upstream proposal.
 
 ### Spec annotations
 

@@ -6,7 +6,8 @@ does; this file is the working agreement.
 ## Layout
 
 - `src/`: the generator CLI. Plain JavaScript, ESM, zero dependencies.
-  `cli.js` (arg/config handling) → `schema.js` (schemas → types),
+  `cli.js` (arg/config handling) → `overlay.js` (applies the config's
+  OpenAPI Overlay documents to the spec first) → `schema.js` (schemas → types),
   `paths.js` (operations → `Paths` type + runtime `operations` + declared
   `entities` + fitted aliases), `schemas.js` (runtime schema table),
   `manifest.js` (`nimquery manifest`: scaffolds/syncs a coverage manifest —
