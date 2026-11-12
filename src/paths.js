@@ -240,7 +240,7 @@ function resolveConfigFacts(spec, envelopes, config) {
   const expandsByOp = new Map()
   const entities = new Map()
 
-  const knownTop = ['outDir', 'envelopes', 'variants', 'entities', 'expansions']
+  const knownTop = ['outDir', 'overlays', 'envelopes', 'variants', 'entities', 'expansions']
   for (const key of Object.keys(config)) {
     if (key === 'envelope') errors.push('config: "envelope" is not a section — use "envelopes" (a list)')
     else if (key === 'hydration') errors.push('config: "hydration" is not a section — use "expansions"')
