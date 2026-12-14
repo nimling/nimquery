@@ -1,7 +1,7 @@
 {
   "name": "@nimling/nimquery",
   "version": "0.1.0",
-  "description": "A typed fetch + query client for Vue, generated from an OpenAPI spec, with a small self-owned cache engine.",
+  "description": "A typed fetch + query client for Vue and Svelte, generated from an OpenAPI spec, with a small self-owned cache engine.",
   "type": "module",
   "license": "MIT",
   "packageManager": "pnpm@10.26.1",
@@ -21,6 +21,10 @@
       "types": "./runtime/testing.ts",
       "import": "./runtime/testing.ts"
     },
+    "./svelte": {
+      "types": "./runtime/svelte.ts",
+      "import": "./runtime/svelte.ts"
+    },
     "./package.json": "./package.json"
   },
   "main": "./runtime/index.ts",
@@ -33,6 +37,7 @@
   ],
   "sideEffects": false,
   "publishConfig": {
+    "access": "public",
     "main": "./dist/index.js",
     "module": "./dist/index.js",
     "types": "./dist/types/index.d.ts",
@@ -49,6 +54,10 @@
         "types": "./dist/types/testing.d.ts",
         "import": "./dist/testing.js"
       },
+      "./svelte": {
+        "types": "./dist/types/svelte.d.ts",
+        "import": "./dist/svelte.js"
+      },
       "./package.json": "./package.json"
     }
   },
@@ -64,14 +73,25 @@
     "prepublishOnly": "npm run build"
   },
   "peerDependencies": {
+    "svelte": "^5.61.0",
     "vue": ">=3.5"
+  },
+  "peerDependenciesMeta": {
+    "svelte": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    }
   },
   "dependencies": {
     "@vue/devtools-api": "^8.2.1",
     "@vue/devtools-kit": "^8.2.1"
   },
   "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@types/node": "^26.3.0",
+    "svelte": "^5.61.0",
     "tsup": "^8.5.0",
     "typescript": "^5.9.2",
     "vitest": "^4.1.11",
