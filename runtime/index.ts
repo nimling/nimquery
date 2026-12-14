@@ -44,22 +44,24 @@ export type {
   StandardSchemaOptions,
   ValidateOptions
 } from './validate'
-export { createQueryClient, skip } from './query'
-export { clearStore } from './store'
+export { skip } from './query'
+export { createQueryClient, clearStore } from './vue'
 export type {
-  Skip,
   QueryClient,
   QueryResult,
   InfiniteQueryResult,
   MutationResult,
-  MutateResult,
   QueryOptions,
   UseQueryOptions,
-  PersistOptions,
-  PersistStorage,
   InfiniteQueryOptions,
   WindowedQueryOptions,
-  WindowedQueryResult,
+  WindowedQueryResult
+} from './vue'
+export type {
+  Skip,
+  MutateResult,
+  PersistOptions,
+  PersistStorage,
   QueryClientOptions,
   QueryMeta,
   MutationMeta,
