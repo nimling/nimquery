@@ -1,26 +1,61 @@
 import type { SchemaObject } from './validate'
-import {
-  computed,
-  reactive,
-  shallowReactive,
-  ref,
-  shallowRef,
-  toValue,
-  unref,
-  watch,
-  onScopeDispose,
-  getCurrentInstance,
-  type ComputedRef,
-  type MaybeRef,
-  type MaybeRefOrGetter,
-  type Ref
-} from 'vue'
 import type { AnyMeta, Client, ErrorOf as ClientErrorOf, MetaBase, MetaOf as ClientMetaOf, NimError, OpsFor, PathsBase, Method, RequestOptions, ResolvedResponseOf, ResponseOf as ClientResponseOf } from './client'
-import { recordResult, readResult, writeEntity, dropQuery, hasQuery, findRecord, detachRecord, onStoreClear, type EntityFact, type RequestedField } from './store'
+import type { EntityFact, RequestedField, Store } from './store'
 
 declare const process: { env: { NODE_ENV?: string } }
 
 type RawResult = { data: unknown; error: NimError | null; meta: AnyMeta | null }
+
+/**
+ * The runtime side of a framework binding: the reactive primitives the
+ * engine is written against. The Vue entry passes Vue's own; the Svelte
+ * entry builds them from runes.
+ */
+export interface Reactivity {
+  /** Deep reactive object, array, Map or Set. */
+  reactive<T extends object>(target: T): T
+  /** Reactive Set whose members stay raw. */
+  shallowReactive<T extends object>(target: T): T
+  ref<T>(value: T): { value: T }
+  shallowRef<T>(value: T): { value: T }
+  computed<T>(getter: () => T): { readonly value: T }
+  /** Reads a plain value, a reactive container or a getter. */
+  toValue<T>(source: unknown): T
+  /** Reads a plain value or a reactive container. */
+  unref<T>(source: unknown): T
+  /** Calls back with the new and previous values when any source changes. */
+  watch(
+    sources: readonly { readonly value: unknown }[],
+    callback: (values: unknown[], previous: unknown[]) => void,
+    options?: { immediate?: boolean }
+  ): void
+  /** Runs `fn` when the calling component or scope is torn down. */
+  onScopeDispose(fn: () => void): void
+  /** The calling component's name, for inspection. */
+  component(): string
+  /** Installs the framework's devtools for this client; false when it has none here. */
+  devtools(client: Inspectable): boolean
+}
+
+/**
+ * The type side of a framework binding: what a reactive value, a writable
+ * value and a reactive input are in that framework, applied through `T`.
+ */
+export interface ReactivityKind {
+  readonly T: unknown
+  /** A read-only reactive value. */
+  readonly computed: unknown
+  /** A writable reactive value. */
+  readonly ref: unknown
+  /** A reactive init container other than a getter; `never` when the framework has none. */
+  readonly source: unknown
+  /** A plain value or a reactive container of it. */
+  readonly maybeRef: unknown
+  /** A plain value, a reactive container of it, or a getter. */
+  readonly maybeRefOrGetter: unknown
+}
+
+type Apply<R extends ReactivityKind, S extends Exclude<keyof ReactivityKind, 'T'>, T> = (R & { readonly T: T })[S]
 
 /**
  * Sentinel an init getter returns when its inputs are not ready.
@@ -47,7 +82,7 @@ type ResponseOf<O> = ClientResponseOf<O>
 type MetaOf<O> = ClientMetaOf<O>
 type ErrorOf<O> = ClientErrorOf<O>
 type QueryData<T> = T extends readonly unknown[] ? T : T | undefined
-type InitInput<O> = MaybeRef<Init<O> | Skip> | ((skip: Skip) => Init<O> | Skip)
+type InitInput<R extends ReactivityKind, O> = Apply<R, 'maybeRef', Init<O> | Skip> | ((skip: Skip) => Init<O> | Skip)
 /* Literal variant/expansion resolution: reactive inits (getters/refs) match
  * the FIRST overload, whose result is the full declared union — they cannot
  * carry literal types, and narrowing silently to one variant member would
@@ -66,9 +101,9 @@ type DeepReadonly<T> = T extends (...args: never[]) => unknown
       ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
       : T
 type LiteralInit<O> = DeepReadonly<Init<O>> | Skip | undefined
-type PlainInitOf<I> = I extends (...args: never[]) => unknown
+type PlainInitOf<R extends ReactivityKind, I> = I extends (...args: never[]) => unknown
   ? never
-  : I extends Ref<unknown>
+  : I extends Apply<R, 'source', unknown>
     ? never
     : I extends Skip
       ? never
@@ -95,7 +130,7 @@ type WideValue<T> = T extends (...args: never[]) => unknown
       : T extends object
         ? { [K in keyof T]: WideValue<T[K]> }
         : WidenLiterals<T>
-type ReactiveInit<O> = ((skip: Skip) => WideValue<Init<O>> | Skip) | Ref<WideValue<Init<O>> | Skip>
+type ReactiveInit<R extends ReactivityKind, O> = ((skip: Skip) => WideValue<Init<O>> | Skip) | Apply<R, 'source', WideValue<Init<O>> | Skip>
 /* `I & DeepReadonly<Init<O>>` rather than `I | Init<O>`: the intersection
  * makes the argument the ONLY inference candidate for I (a union member the
  * argument also matches can silently swallow the inference, shape-dependent)
@@ -114,7 +149,7 @@ type OptionalInitKey<P extends PathsBase, M extends Method> = {
 }[keyof OpsFor<P, M>]
 type MutateArgs<O> = {} extends Init<O> ? [init?: Init<O>, meta?: MutationMeta] : [init: Init<O>, meta?: MutationMeta]
 
-export interface InfiniteQueryOptions<M> extends QueryOptions {
+export interface InfiniteQueryOptions<R extends ReactivityKind, M> extends QueryOptions<R> {
   /**
    * Reads the continuation from a page's meta (typed to this operation's
    * generated envelope). Return the next-page link, or null when done.
@@ -122,12 +157,12 @@ export interface InfiniteQueryOptions<M> extends QueryOptions {
   continuation: (meta: M & MetaBase) => string | null | undefined
 }
 
-export interface WindowedQueryOptions<M> extends QueryOptions {
+export interface WindowedQueryOptions<R extends ReactivityKind, M> extends QueryOptions<R> {
   /**
    * The item-index window the view currently needs (end exclusive). Blocks
    * covering the range are fetched; everything else stays skeleton.
    */
-  range: MaybeRefOrGetter<{ start: number; end: number }>
+  range: Apply<R, 'maybeRefOrGetter', { start: number; end: number }>
   /** Rows fetched per block request. */
   blockSize?: number
   /**
@@ -147,16 +182,16 @@ export interface WindowedQueryOptions<M> extends QueryOptions {
   total: (meta: M & MetaBase) => number | null | undefined
 }
 
-export interface WindowedQueryResult<T, E = unknown> {
+export interface WindowedQueryResult<R extends ReactivityKind, T, E = unknown> {
   /** Sparse dataset-sized array: loaded rows in place, undefined elsewhere. */
-  rows: ComputedRef<(T extends readonly (infer El)[] ? El | undefined : never)[]>
-  total: ComputedRef<number | undefined>
-  isPlaceholder: ComputedRef<boolean>
-  error: ComputedRef<NimError<E> | null>
-  status: ComputedRef<QueryStatus>
-  fetchStatus: ComputedRef<FetchStatus>
-  isFetching: ComputedRef<boolean>
-  isLoading: ComputedRef<boolean>
+  rows: Apply<R, 'computed', (T extends readonly (infer El)[] ? El | undefined : never)[]>
+  total: Apply<R, 'computed', number | undefined>
+  isPlaceholder: Apply<R, 'computed', boolean>
+  error: Apply<R, 'computed', NimError<E> | null>
+  status: Apply<R, 'computed', QueryStatus>
+  fetchStatus: Apply<R, 'computed', FetchStatus>
+  isFetching: Apply<R, 'computed', boolean>
+  isLoading: Apply<R, 'computed', boolean>
   refetch: () => void
 }
 
@@ -171,9 +206,9 @@ export interface MutationMeta {
   optimistic?: boolean
 }
 
-export interface QueryOptions {
+export interface QueryOptions<R extends ReactivityKind> {
   /** Reactive gate: while false the query neither fetches nor refetches. */
-  enabled?: MaybeRefOrGetter<boolean>
+  enabled?: Apply<R, 'maybeRefOrGetter', boolean>
   /** How long a cached result serves without a background refetch (ms). */
   staleTime?: number
   /** How long an unobserved cache entry survives before removal (ms). */
@@ -184,7 +219,7 @@ export interface QueryOptions {
   meta?: QueryMeta
 }
 
-export interface UseQueryOptions extends QueryOptions {
+export interface UseQueryOptions<R extends ReactivityKind> extends QueryOptions<R> {
   /**
    * Save the raw payload to persistent storage on every successful fetch and
    * rehydrate it on the first mount of a later session. A rehydrated entry is
@@ -251,17 +286,17 @@ export type MutateResult<T, E = unknown> =
   /** A before hook aborted the mutation: no request was sent. */
   | { data: null; error: null }
 
-export interface QueryResult<T, M = Record<string, unknown>, E = unknown> {
-  data: ComputedRef<QueryData<T>>
+export interface QueryResult<R extends ReactivityKind, T, M = Record<string, unknown>, E = unknown> {
+  data: Apply<R, 'computed', QueryData<T>>
   /** The response envelope minus the payload (count, pagination, …). */
-  meta: ComputedRef<(M & MetaBase) | null>
+  meta: Apply<R, 'computed', (M & MetaBase) | null>
   /** True while keepPreviousData serves the previous key's data. */
-  isPlaceholder: ComputedRef<boolean>
-  error: ComputedRef<NimError<E> | null>
-  status: ComputedRef<QueryStatus>
-  fetchStatus: ComputedRef<FetchStatus>
-  isFetching: ComputedRef<boolean>
-  isLoading: ComputedRef<boolean>
+  isPlaceholder: Apply<R, 'computed', boolean>
+  error: Apply<R, 'computed', NimError<E> | null>
+  status: Apply<R, 'computed', QueryStatus>
+  fetchStatus: Apply<R, 'computed', FetchStatus>
+  isFetching: Apply<R, 'computed', boolean>
+  isLoading: Apply<R, 'computed', boolean>
   refetch: () => void
   /** Awaits the first load; settles on success OR error, never rejects. */
   suspense: () => Promise<void>
@@ -269,28 +304,28 @@ export interface QueryResult<T, M = Record<string, unknown>, E = unknown> {
    * Compile-time narrowing within the declared response union (runtime
    * no-op). For spec unions the engine cannot resolve from the init alone.
    */
-  narrow: <U extends T>() => QueryResult<U, M, E>
+  narrow: <U extends T>() => QueryResult<R, U, M, E>
 }
 
-export interface InfiniteQueryResult<T, M = Record<string, unknown>, E = unknown> {
-  data: ComputedRef<T extends readonly (infer El)[] ? El[] : never>
-  meta: ComputedRef<(M & MetaBase) | null>
-  isPlaceholder: ComputedRef<boolean>
-  error: ComputedRef<NimError<E> | null>
-  status: ComputedRef<QueryStatus>
-  fetchStatus: ComputedRef<FetchStatus>
-  isFetching: ComputedRef<boolean>
-  isLoading: ComputedRef<boolean>
-  hasNext: ComputedRef<boolean>
-  isFetchingNext: ComputedRef<boolean>
+export interface InfiniteQueryResult<R extends ReactivityKind, T, M = Record<string, unknown>, E = unknown> {
+  data: Apply<R, 'computed', T extends readonly (infer El)[] ? El[] : never>
+  meta: Apply<R, 'computed', (M & MetaBase) | null>
+  isPlaceholder: Apply<R, 'computed', boolean>
+  error: Apply<R, 'computed', NimError<E> | null>
+  status: Apply<R, 'computed', QueryStatus>
+  fetchStatus: Apply<R, 'computed', FetchStatus>
+  isFetching: Apply<R, 'computed', boolean>
+  isLoading: Apply<R, 'computed', boolean>
+  hasNext: Apply<R, 'computed', boolean>
+  isFetchingNext: Apply<R, 'computed', boolean>
   fetchNext: () => Promise<void>
   refetch: () => void
 }
 
-export interface MutationResult<T, I, E = unknown> {
+export interface MutationResult<R extends ReactivityKind, T, I, E = unknown> {
   mutate: (init: I, meta?: MutationMeta) => Promise<MutateResult<T, E>>
-  isPending: Ref<boolean>
-  error: Ref<NimError<E> | null>
+  isPending: Apply<R, 'ref', boolean>
+  error: Apply<R, 'ref', NimError<E> | null>
 }
 
 
@@ -401,11 +436,6 @@ function stableStringify(value: unknown): string {
   return `{${body.join(',')}}`
 }
 
-function resolveInit<O>(init: InitInput<O> | undefined): Init<O> | Skip | undefined {
-  if (init === undefined) return undefined
-  return typeof init === 'function' ? (init as (s: Skip) => Init<O> | Skip)(skip) : unref(init)
-}
-
 function makeKey(
   method: string,
   path: string,
@@ -441,11 +471,27 @@ interface Observer {
  * with SWR revalidation, request dedup, focus refetch, gc, and the
  * `useQuery`/`useInfiniteQuery`/`useWindowedQuery`/`useMutation` composables.
  * `operations` is the generated runtime companion (`paths.gen.ts`).
+ * `reactivity` and `store` are the framework binding the entry wires once.
  */
 export function createQueryClient<
+  R extends ReactivityKind,
   P extends PathsBase,
   ET extends Record<string, object> = Record<string, object>
->(api: Client<P>, operations: OperationsMap, clientOptions: QueryClientOptions = {}) {
+>(
+  reactivity: Reactivity,
+  store: Store,
+  api: Client<P>,
+  operations: OperationsMap,
+  clientOptions: QueryClientOptions = {}
+) {
+  const { reactive, shallowReactive, ref, shallowRef, computed, toValue, watch, onScopeDispose } = reactivity
+  const { recordResult, readResult, writeEntity, dropQuery, hasQuery, findRecord, detachRecord, onStoreClear } = store
+
+  function resolveInit<O>(init: InitInput<R, O> | undefined): Init<O> | Skip | undefined {
+    if (init === undefined) return undefined
+    return typeof init === 'function' ? (init as (s: Skip) => Init<O> | Skip)(skip) : reactivity.unref<Init<O> | Skip>(init)
+  }
+
   const defaultStale = clientOptions.staleTime ?? 20_000
   const defaultGc = clientOptions.gcTime ?? 300_000
   const entityMap = clientOptions.entities
@@ -825,9 +871,9 @@ export function createQueryClient<
   function useQuery<M extends Method, K extends keyof OpsFor<P, M>>(
     method: M,
     path: K,
-    init: ReactiveInit<OpsFor<P, M>[K]>,
-    options?: UseQueryOptions
-  ): QueryResult<ResponseOf<OpsFor<P, M>[K]>, MetaOf<OpsFor<P, M>[K]>, ErrorOf<OpsFor<P, M>[K]>>
+    init: ReactiveInit<R, OpsFor<P, M>[K]>,
+    options?: UseQueryOptions<R>
+  ): QueryResult<R, ResponseOf<OpsFor<P, M>[K]>, MetaOf<OpsFor<P, M>[K]>, ErrorOf<OpsFor<P, M>[K]>>
   function useQuery<
     M extends Method,
     K extends keyof OpsFor<P, M>,
@@ -836,9 +882,10 @@ export function createQueryClient<
     method: M,
     path: K,
     init: LiteralInitArg<OpsFor<P, M>[K], I>,
-    options?: UseQueryOptions
+    options?: UseQueryOptions<R>
   ): QueryResult<
-    ResolvedResponseOf<OpsFor<P, M>[K], PlainInitOf<I>>,
+    R,
+    ResolvedResponseOf<OpsFor<P, M>[K], PlainInitOf<R, I>>,
     MetaOf<OpsFor<P, M>[K]>,
     ErrorOf<OpsFor<P, M>[K]>
   >
@@ -846,6 +893,7 @@ export function createQueryClient<
     method: M,
     path: K
   ): QueryResult<
+    R,
     ResolvedResponseOf<OpsFor<P, M>[K], undefined>,
     MetaOf<OpsFor<P, M>[K]>,
     ErrorOf<OpsFor<P, M>[K]>
@@ -854,14 +902,14 @@ export function createQueryClient<
     method: M,
     path: K,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ...rest: [init?: unknown, options?: UseQueryOptions]
-  ): QueryResult<any, any, any> {
-    const [init, options] = rest as [InitInput<unknown> | undefined, UseQueryOptions | undefined]
+    ...rest: [init?: unknown, options?: UseQueryOptions<R>]
+  ): QueryResult<R, any, any, any> {
+    const [init, options] = rest as [InitInput<R, unknown> | undefined, UseQueryOptions<R> | undefined]
     const staleTime = options?.staleTime ?? defaultStale
     const gcTime = options?.gcTime ?? defaultGc
 
     const resolved = computed(() => resolveInit(init))
-    const enabled = computed(() => toValue(options?.enabled) !== false && resolved.value !== skip)
+    const enabled = computed(() => toValue<boolean | undefined>(options?.enabled) !== false && resolved.value !== skip)
     const key = computed(() =>
       resolved.value === skip
         ? `${method} ${path as string} @skip`
@@ -915,20 +963,12 @@ export function createQueryClient<
       }
     }
 
-    const instance = getCurrentInstance()
-    const type = instance?.type as { __file?: string; __name?: string; name?: string } | undefined
-    const component = type?.__file?.split('/src/').pop() ?? type?.__name ?? type?.name ?? '(unknown)'
+    const component = reactivity.component()
     const observer: Observer = { key: () => key.value, run, component }
     observers.add(observer)
 
     if (process.env.NODE_ENV !== 'production' && !devtoolsInstalled && typeof document !== 'undefined') {
-      const app = instance?.appContext.app
-      if (app) {
-        devtoolsInstalled = true
-        void import('./devtools').then(({ setupNimqueryDevtools }) =>
-          setupNimqueryDevtools(app, { inspect, invalidate, drop, setError, setLoading, dropMutation })
-        )
-      }
+      devtoolsInstalled = reactivity.devtools({ inspect, invalidate, drop, setError, setLoading, dropMutation })
     }
 
     let firstLoad: Promise<void> | undefined
@@ -959,15 +999,11 @@ export function createQueryClient<
     })
 
     const isLoading = computed(() => status.value === 'pending' && isFetching.value)
-    const result: QueryResult<
-      ResponseOf<OpsFor<P, M>[K]>,
-      MetaOf<OpsFor<P, M>[K]>,
-      ErrorOf<OpsFor<P, M>[K]>
-    > = {
+    const result = {
       data,
-      meta: meta as QueryResult<ResponseOf<OpsFor<P, M>[K]>, MetaOf<OpsFor<P, M>[K]>>['meta'],
+      meta,
       isPlaceholder,
-      error: error as ComputedRef<NimError<ErrorOf<OpsFor<P, M>[K]>> | null>,
+      error,
       status,
       fetchStatus,
       isFetching,
@@ -975,8 +1011,8 @@ export function createQueryClient<
       refetch: () => void run(true),
       suspense: () => firstLoad ?? Promise.resolve(),
       narrow: <U extends ResponseOf<OpsFor<P, M>[K]>>() =>
-        result as unknown as QueryResult<U, MetaOf<OpsFor<P, M>[K]>, ErrorOf<OpsFor<P, M>[K]>>
-    }
+        result as unknown as QueryResult<R, U, MetaOf<OpsFor<P, M>[K]>, ErrorOf<OpsFor<P, M>[K]>>
+    } as unknown as QueryResult<R, ResponseOf<OpsFor<P, M>[K]>, MetaOf<OpsFor<P, M>[K]>, ErrorOf<OpsFor<P, M>[K]>>
     return result
   }
 
@@ -990,16 +1026,16 @@ export function createQueryClient<
   function useInfiniteQuery<M extends Method, K extends keyof OpsFor<P, M>>(
     method: M,
     path: K,
-    init: InitInput<OpsFor<P, M>[K]> | undefined,
-    options: InfiniteQueryOptions<MetaOf<OpsFor<P, M>[K]>>
-  ): InfiniteQueryResult<ResponseOf<OpsFor<P, M>[K]>, MetaOf<OpsFor<P, M>[K]>, ErrorOf<OpsFor<P, M>[K]>> {
+    init: InitInput<R, OpsFor<P, M>[K]> | undefined,
+    options: InfiniteQueryOptions<R, MetaOf<OpsFor<P, M>[K]>>
+  ): InfiniteQueryResult<R, ResponseOf<OpsFor<P, M>[K]>, MetaOf<OpsFor<P, M>[K]>, ErrorOf<OpsFor<P, M>[K]>> {
     type Element = ResponseOf<OpsFor<P, M>[K]> extends readonly (infer E)[] ? E : never
     const continuation = options.continuation as (meta: AnyMeta) => string | null | undefined
     const staleTime = options?.staleTime ?? defaultStale
     const gcTime = options?.gcTime ?? defaultGc
 
     const resolved = computed(() => resolveInit(init))
-    const enabled = computed(() => toValue(options?.enabled) !== false && resolved.value !== skip)
+    const enabled = computed(() => toValue<boolean | undefined>(options?.enabled) !== false && resolved.value !== skip)
     const key = computed(() =>
       resolved.value === skip
         ? `${method} ${path as string} @skip #infinite`
@@ -1100,9 +1136,7 @@ export function createQueryClient<
       }
     }
 
-    const instance = getCurrentInstance()
-    const type = instance?.type as { __file?: string; __name?: string; name?: string } | undefined
-    const component = type?.__file?.split('/src/').pop() ?? type?.__name ?? type?.name ?? '(unknown)'
+    const component = reactivity.component()
     const observer: Observer = { key: () => key.value, run, component }
     observers.add(observer)
 
@@ -1129,10 +1163,10 @@ export function createQueryClient<
 
     const isLoading = computed(() => status.value === 'pending' && isFetching.value)
     return {
-      data: data as InfiniteQueryResult<ResponseOf<OpsFor<P, M>[K]>>['data'],
-      meta: meta as ComputedRef<(MetaOf<OpsFor<P, M>[K]> & MetaBase) | null>,
+      data,
+      meta,
       isPlaceholder,
-      error: error as ComputedRef<NimError<ErrorOf<OpsFor<P, M>[K]>> | null>,
+      error,
       status,
       fetchStatus,
       isFetching,
@@ -1141,7 +1175,7 @@ export function createQueryClient<
       isFetchingNext,
       fetchNext,
       refetch: () => void run(true)
-    }
+    } as unknown as InfiniteQueryResult<R, ResponseOf<OpsFor<P, M>[K]>, MetaOf<OpsFor<P, M>[K]>, ErrorOf<OpsFor<P, M>[K]>>
   }
 
   /**
@@ -1154,9 +1188,9 @@ export function createQueryClient<
   function useWindowedQuery<M extends Method, K extends keyof OpsFor<P, M>>(
     method: M,
     path: K,
-    init: InitInput<OpsFor<P, M>[K]> | undefined,
-    options: WindowedQueryOptions<MetaOf<OpsFor<P, M>[K]>>
-  ): WindowedQueryResult<ResponseOf<OpsFor<P, M>[K]>, ErrorOf<OpsFor<P, M>[K]>> {
+    init: InitInput<R, OpsFor<P, M>[K]> | undefined,
+    options: WindowedQueryOptions<R, MetaOf<OpsFor<P, M>[K]>>
+  ): WindowedQueryResult<R, ResponseOf<OpsFor<P, M>[K]>, ErrorOf<OpsFor<P, M>[K]>> {
     type Element = ResponseOf<OpsFor<P, M>[K]> extends readonly (infer E)[] ? E : never
     const blockSize = options.blockSize ?? 50
     const throttleMs = options.debounce ?? 150
@@ -1165,7 +1199,7 @@ export function createQueryClient<
     const gcTime = options.gcTime ?? defaultGc
 
     const resolved = computed(() => resolveInit(init))
-    const enabled = computed(() => toValue(options.enabled) !== false && resolved.value !== skip)
+    const enabled = computed(() => toValue<boolean | undefined>(options.enabled) !== false && resolved.value !== skip)
     const baseKey = computed(() =>
       resolved.value === skip
         ? `${method} ${path as string} @skip`
@@ -1181,7 +1215,7 @@ export function createQueryClient<
     }
     const blockKey = (block: number) => makeKey(method, path as string, blockInit(block))
 
-    const total = ref<number | undefined>()
+    const total = ref<number | undefined>(undefined)
     const knownBlocks = reactive(new Set<number>())
     const blockObservers = new Map<number, Observer>()
     // Cache keys as fetched: base-init changes re-derive blockKey() before the
@@ -1190,7 +1224,7 @@ export function createQueryClient<
     const blockKeys = new Map<number, string>()
     const previous = shallowRef<{ rows: (Element | undefined)[]; total: number } | null>(null)
 
-    const range = computed(() => toValue(options.range))
+    const range = computed(() => toValue<{ start: number; end: number }>(options.range))
     const blockRange = computed(() => {
       const r = range.value
       let last = Math.max(0, Math.ceil(Math.max(r.end, 1) / blockSize) - 1)
@@ -1250,9 +1284,7 @@ export function createQueryClient<
       if (observerCount(key) === 0) scheduleGc(key, gcTime)
     }
 
-    const instance = getCurrentInstance()
-    const type = instance?.type as { __file?: string; __name?: string; name?: string } | undefined
-    const component = type?.__file?.split('/src/').pop() ?? type?.__name ?? type?.name ?? '(unknown)'
+    const component = reactivity.component()
 
     function syncObservers(): void {
       const { first, last } = blockRange.value
@@ -1293,7 +1325,7 @@ export function createQueryClient<
     // creation order, and when a query change and a range reset land in the
     // same flush, the previous-rows capture must run before any fetch stores
     // new-base block keys.
-    watch(baseKey, () => {
+    watch([baseKey], () => {
       if (options.keepPreviousData && total.value !== undefined) {
         previous.value = { rows: assembleRows(total.value), total: total.value }
       }
@@ -1376,16 +1408,16 @@ export function createQueryClient<
     const isLoading = computed(() => status.value === 'pending' && isFetching.value)
 
     return {
-      rows: rows as WindowedQueryResult<ResponseOf<OpsFor<P, M>[K]>>['rows'],
+      rows,
       total: computed(() => total.value ?? (isPlaceholder.value ? previous.value!.total : undefined)),
       isPlaceholder,
-      error: error as ComputedRef<NimError<ErrorOf<OpsFor<P, M>[K]>> | null>,
+      error,
       status,
       fetchStatus,
       isFetching,
       isLoading,
       refetch: () => fetchRange(true)
-    }
+    } as unknown as WindowedQueryResult<R, ResponseOf<OpsFor<P, M>[K]>, ErrorOf<OpsFor<P, M>[K]>>
   }
 
   /**
@@ -1397,7 +1429,7 @@ export function createQueryClient<
   function useMutation<M extends Method, K extends keyof OpsFor<P, M>>(
     method: M,
     path: K
-  ): MutationResult<ResponseOf<OpsFor<P, M>[K]>, MutateArgs<OpsFor<P, M>[K]>[0], ErrorOf<OpsFor<P, M>[K]>> {
+  ): MutationResult<R, ResponseOf<OpsFor<P, M>[K]>, MutateArgs<OpsFor<P, M>[K]>[0], ErrorOf<OpsFor<P, M>[K]>> {
     const isPending = ref(false)
     const error = shallowRef<NimError<ErrorOf<OpsFor<P, M>[K]>> | null>(null)
 
@@ -1491,7 +1523,7 @@ export function createQueryClient<
       return { data: data as ResponseOf<OpsFor<P, M>[K]>, error: null }
     }
 
-    return { mutate, isPending, error }
+    return { mutate, isPending, error } as unknown as MutationResult<R, ResponseOf<OpsFor<P, M>[K]>, MutateArgs<OpsFor<P, M>[K]>[0], ErrorOf<OpsFor<P, M>[K]>>
   }
 
   function inspect(): Inspection {
@@ -1532,4 +1564,4 @@ export function createQueryClient<
   return { useQuery, useInfiniteQuery, useWindowedQuery, useMutation, hook, prefetch, invalidate, drop, readQuery, updateQuery, updateEntity, detachEntity, setError, setLoading, dropMutation, inspect }
 }
 
-export type QueryClient<P extends PathsBase> = ReturnType<typeof createQueryClient<P>>
+export type QueryClient<R extends ReactivityKind, P extends PathsBase, ET extends Record<string, object> = Record<string, object>> = ReturnType<typeof createQueryClient<R, P, ET>>

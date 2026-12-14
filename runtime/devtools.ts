@@ -2,7 +2,7 @@ import { setupDevtoolsPlugin } from '@vue/devtools-api'
 import { devtoolsContext, getInspector } from '@vue/devtools-kit'
 import { effectScope, watchEffect, type App } from 'vue'
 import type { Inspectable } from './query'
-import { inspectStore, detachRecordById } from './store'
+import { inspectStore, detachRecordById } from './vue'
 
 const INSPECTOR_ID = 'nimquery-cache'
 const GREEN = 0x42b883
