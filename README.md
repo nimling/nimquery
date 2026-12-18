@@ -64,7 +64,7 @@ export const { useQuery, useMutation, useInfiniteQuery, useWindowedQuery, hook }
 Then use it anywhere:
 
 ```ts
-const { data, isLoading, error } = useQuery('get', '/bookable', {
+const { data, isLoading, error } = useQuery('get', '/widget', {
   query: { limit: 50 }
 })
 ```
@@ -124,7 +124,7 @@ and every section is optional.
   "outDir": "src/api",
   "spec": "src/api/spec.json",
   "overlays": ["spec-overlay.json"],
-  "envelopes": [{ "component": "ReturnObject", "payload": "data" }],
+  "envelopes": [{ "component": "Envelope", "payload": "data" }],
   "variants": {
     "rules": [
       {
@@ -137,18 +137,18 @@ and every section is optional.
     "paths": { "/graph": { "get": false } }
   },
   "entities": {
-    "Bookable": ["id"],
-    "Organization": ["id"],
-    "User": ["user_id"]
+    "Widget": ["id"],
+    "Part": ["id"],
+    "Factory": ["id"]
   },
   "expansions": {
     "rules": [
       {
         "param": "with",
         "components": {
-          "Bookable": {
-            "asset": ["assets"],
-            "organization": ["owner"]
+          "Widget": {
+            "part": ["parts"],
+            "factory": ["factory"]
           }
         }
       }
@@ -216,13 +216,13 @@ data. See [Entities and the cache](#entities-and-the-cache).
 ### expansions
 
 Many APIs let a request embed related records, the way Stripe's `expand` and
-JSON:API's `include` parameters work. A request for a bookable with
-`?with=asset` comes back with its assets embedded. The expansion section
+JSON:API's `include` parameters work. A request for a widget with
+`?with=part` comes back with its parts embedded. The expansion section
 declares which parameter carries the tokens and which fields each token
 fills.
 
 Two things follow from the declaration. A request passing a literal
-`with: ['asset']` gets the `assets` field typed as present rather than
+`with: ['part']` gets the `parts` field typed as present rather than
 optional. And the cache learns to tell "requested but empty" apart from "not
 requested". When a response that asked for an expansion omits the field, the
 engine stores an empty value instead of keeping a stale one.
@@ -251,17 +251,17 @@ applied in order, before anything else reads the spec.
   "info": { "title": "Corrections pending upstream", "version": "1" },
   "actions": [
     {
-      "target": "$.components.schemas.Bookable.properties.description",
+      "target": "$.components.schemas.Widget.properties.description",
       "description": "The server sends null when the description is unset",
       "update": { "nullable": true }
     },
     {
-      "target": "$.paths['/bookable'].get.parameters",
+      "target": "$.paths['/widget'].get.parameters",
       "description": "The list is paginated but the spec declares no page parameter",
       "update": [{ "$ref": "#/components/parameters/Page" }]
     },
     {
-      "target": "$.components.schemas.Bookable.properties.legacy_id",
+      "target": "$.components.schemas.Widget.properties.legacy_id",
       "description": "Never present on the wire",
       "remove": true
     }
@@ -288,25 +288,25 @@ annotation lives where the fact lives and takes precedence over the config.
 
 ```yaml
 # on the envelope component
-ReturnObject:
+Envelope:
   x-envelope: { payload: data }
 
 # on a component with identity
-Bookable:
+Widget:
   x-entity: { key: [id] }
 
 # on an operation with a response variant
 get:
   x-response-variants:
     param: compact
-    cases: { "true": BookableCompact }
-    default: Bookable
+    cases: { "true": WidgetCompact }
+    default: Widget
 
 # on an operation with expansions
 get:
   x-expansions:
     param: with
-    tokens: { asset: [assets] }
+    tokens: { part: [parts] }
 ```
 
 When the spec declares these itself, the config shrinks toward just an
@@ -317,7 +317,7 @@ When the spec declares these itself, the config shrinks toward just an
 Every call resolves to a result object and never throws:
 
 ```ts
-const { data, error, meta } = await api.get('/bookable', { query: { limit: 50 } })
+const { data, error, meta } = await api.get('/widget', { query: { limit: 50 } })
 
 // data:  the response payload, typed for this operation
 // error: null, or a NimError
@@ -333,7 +333,7 @@ if (error) {
 Errors are discriminated by `kind`:
 
 ```ts
-const { error } = await api.get('/bookable/{id}', { path: { id } })
+const { error } = await api.get('/widget/{id}', { path: { id } })
 
 if (error?.kind === 'network') {
   // the request never got a response
@@ -348,14 +348,14 @@ Uploads and downloads go through the same surface. An operation whose spec
 declares a multipart body uploads as form data and reports progress:
 
 ```ts
-await api.put('/asset/{id}/data', {
+await api.put('/widget/{id}/data', {
   path: { id },
   body: { file },
   onProgress: ({ percent }) => console.log(`${percent}%`)
 })
 
 // binary responses come back as a Blob
-const { data: blob } = await api.get('/asset/{id}/data', { path: { id } })
+const { data: blob } = await api.get('/widget/{id}/data', { path: { id } })
 ```
 
 Any request accepts an `AbortSignal` through the `signal` option.
@@ -363,7 +363,7 @@ Any request accepts an `AbortSignal` through the `signal` option.
 ## Queries
 
 ```ts
-const { data, isLoading, error } = useQuery('get', '/bookable')
+const { data, isLoading, error } = useQuery('get', '/widget')
 ```
 
 Query results are cached. A component that mounts an already-cached query
@@ -374,27 +374,27 @@ The init can be reactive:
 
 ```ts
 // a getter re-runs when its refs change, and the query refetches on a new key
-const { data } = useQuery('get', '/bookable', () => ({
+const { data } = useQuery('get', '/widget', () => ({
   query: { q: search.value }
 }))
 
 // when the inputs are not ready yet, return the provided skip sentinel
 // and the query waits
 const { data: owner } = useQuery('get', '/organization/{id}', (skip) =>
-  bookable.value ? { path: { id: bookable.value.owner_id } } : skip
+  widget.value ? { path: { id: widget.value.owner_id } } : skip
 )
 ```
 
 Literal inits resolve variants and expansions in the types:
 
 ```ts
-// compact=true is declared as a variant, so rows are typed BookableCompact
-const { data } = useQuery('get', '/bookable', { query: { compact: true } })
+// compact=true is declared as a variant, so rows are typed WidgetCompact
+const { data } = useQuery('get', '/widget', { query: { compact: true } })
 
-// with=asset is declared as an expansion, so data.assets is typed present
-const { data } = useQuery('get', '/bookable/{id}', {
+// with=part is declared as an expansion, so data.parts is typed present
+const { data } = useQuery('get', '/widget/{id}', {
   path: { id },
-  query: { with: ['asset'] }
+  query: { with: ['part'] }
 })
 ```
 
@@ -408,7 +408,7 @@ Results are stored in one of two ways, decided by the `entities` declarations.
 
 When an operation returns a declared entity, each row becomes a shared
 reactive record, stored once under its type and key. A query result holds
-references to those records. The same bookable read through a list and
+references to those records. The same widget read through a list and
 through a detail page is one live object, so an update in one place shows up
 in every place. Records live exactly as long as some cached query references
 them and are garbage collected with it.
@@ -427,12 +427,12 @@ while a document only changes when its own query refetches.
 ## Mutations
 
 ```ts
-const { mutate, isPending } = useMutation('post', '/bookable')
+const { mutate, isPending } = useMutation('post', '/widget')
 
 async function create() {
   const { data: created, error } = await mutate({ body: { name: name.value, owner_id } })
   if (error) return
-  router.push(`/bookables/${created.id}`)
+  router.push(`/widgets/${created.id}`)
 }
 ```
 
@@ -445,10 +445,10 @@ invalidation at call sites.
 Updates and deletes can apply to the cache before the server responds:
 
 ```ts
-const { mutate: rename } = useMutation('put', '/bookable/{id}')
+const { mutate: rename } = useMutation('put', '/widget/{id}')
 await rename({ path: { id }, body: { name } }, { optimistic: true })
 
-const { mutate: remove } = useMutation('delete', '/bookable/{id}')
+const { mutate: remove } = useMutation('delete', '/widget/{id}')
 await remove({ path: { id } }, { optimistic: true })
 ```
 
@@ -471,25 +471,25 @@ undo function.
 
 ```ts
 // read the cached data for an operation
-const rows = queryClient.readQuery('get', '/bookable')
+const rows = queryClient.readQuery('get', '/widget')
 
 // transform a cached result in place
-const undo = queryClient.updateQuery('get', '/bookable', undefined, (rows) => {
+const undo = queryClient.updateQuery('get', '/widget', undefined, (rows) => {
   rows.unshift(draftRow)
 })
 
-// patch a shared record, typed as Partial<Bookable>
-queryClient.updateEntity('Bookable', id, { name: 'New name' })
+// patch a shared record, typed as Partial<Widget>
+queryClient.updateEntity('Widget', id, { name: 'New name' })
 
 // remove a record from every cached list
-queryClient.detachEntity('Bookable', id)
+queryClient.detachEntity('Widget', id)
 ```
 
 Together with awaited mutations, this is how manual optimism works, for
 example on a create:
 
 ```ts
-const undo = queryClient.updateQuery('get', '/bookable', undefined, (rows) => {
+const undo = queryClient.updateQuery('get', '/widget', undefined, (rows) => {
   rows.unshift(temp)
 })
 const { data: created, error } = await mutate({ body })
@@ -573,7 +573,7 @@ declare module '@nimling/nimquery' {
 From then on, meta is typed at every call site and in every hook:
 
 ```ts
-useQuery('get', '/bookable', undefined, { meta: { silent: true } })
+useQuery('get', '/widget', undefined, { meta: { silent: true } })
 
 mutate({ path: { id } }, { confirm: true })
 
@@ -605,7 +605,7 @@ For virtualized tables that jump around a large dataset. A reactive index
 range maps to block requests, and the engine works out which blocks to fetch:
 
 ```ts
-const table = useWindowedQuery('get', '/bookable', { query: { q } }, {
+const table = useWindowedQuery('get', '/widget', { query: { q } }, {
   range: visibleRange,                                  // { start, end } of visible rows
   block: (index, size) => ({ page: index + 1, limit: size }),
   total: (meta) => meta.pagination?.total
@@ -627,10 +627,10 @@ import { validateSchema, standardSchema } from '@nimling/nimquery'
 import { schemas } from './api/schemas.gen'
 
 // assert an API response matches the spec, for example in a test
-const issues = validateSchema(schemas, 'Bookable', body)
+const issues = validateSchema(schemas, 'Widget', body)
 
 // or wrap a schema as a validator for a form library
-const validator = standardSchema(schemas, operations['/bookable'].post.body)
+const validator = standardSchema(schemas, operations['/widget'].post.body)
 ```
 
 The full JSON Schema constraint vocabulary is enforced: types, enums,
@@ -830,9 +830,9 @@ A manifest records one decision per operation:
 import type { CoverageManifest } from '@nimling/nimquery/testing'
 
 export const manifest: CoverageManifest = {
-  '/bookable': {
-    get: { tested: 'flows/bookables.spec.ts' },
-    post: { tested: 'flows/bookables.spec.ts' }
+  '/widget': {
+    get: { tested: 'flows/widgets.spec.ts' },
+    post: { tested: 'flows/widgets.spec.ts' }
     // delete: undecided
   },
   '/report': {
@@ -899,7 +899,7 @@ Targeted `invalidate(key)` exists for surgical cases.
 
 **Normalization is declared and shallow.** Records exist only for declared
 entities, and only at the top level of a response. A record embedded inside
-another (an expanded `owner`, for example) stays nested for now. The
+another (an expanded `factory`, for example) stays nested for now. The
 declarations already describe the full graph, so deeper normalization can be
 added without changing any config.
 
