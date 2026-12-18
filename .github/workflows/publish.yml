@@ -15,11 +15,13 @@ jobs:
     runs-on: ubuntu-latest
 
     permissions:
-      contents: read
+      contents: write
       packages: write
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
 
       - uses: pnpm/action-setup@v4
 
@@ -36,7 +38,8 @@ jobs:
 
       - run: npm test
 
-      - name: Publish
+      - name: Version
+        id: version
         run: |
           if [[ "${{ github.event_name }}" == "push" ]]; then
             VERSION=${GITHUB_REF#refs/tags/v}
@@ -45,6 +48,19 @@ jobs:
             VERSION=${VERSION#v}
           fi
           pnpm version $VERSION --no-git-tag-version --allow-same-version
-          pnpm publish --no-git-checks
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - run: pnpm run build
+
+      - run: pnpm pack
+
+      - name: Attach to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          files: nimling-nimquery-${{ steps.version.outputs.version }}.tgz
+
+      - name: Publish
+        run: pnpm publish --no-git-checks
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
