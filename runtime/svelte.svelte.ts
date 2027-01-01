@@ -5,7 +5,8 @@ import * as engine from './query'
 import type { OperationsMap, QueryClientOptions, ReactivityKind } from './query'
 import { createStore } from './store'
 
-interface SvelteKind extends ReactivityKind {
+/** The Svelte reactivity the engine is bound to: what a query result's fields are. */
+export interface SvelteKind extends ReactivityKind {
   readonly computed: Readonly<Record<'value', this['T']>>
   readonly ref: Record<'value', this['T']>
   readonly source: never

@@ -2,7 +2,7 @@ import { describe, expectTypeOf, it } from 'vitest'
 import { ref } from 'vue'
 import type { ComputedRef } from 'vue'
 import { skip, createQueryClient } from '@nimling/nimquery'
-import type { Client } from '@nimling/nimquery'
+import type { Client, EngineQueryResult, QueryResult, VueKind } from '@nimling/nimquery'
 import { coverage } from '@nimling/nimquery/testing'
 import type { CoverageEntry, CoverageManifest } from '@nimling/nimquery/testing'
 import { operations } from './gen/paths.gen'
@@ -461,5 +461,17 @@ describe('coverage types', () => {
     // @ts-expect-error an entry must decide one way
     const neither: CoverageEntry = {}
     void neither
+  })
+})
+
+describe('the reactivity kind', () => {
+  it('is exported, so a consumer can name what a query returns', () => {
+    expectTypeOf<(VueKind & { readonly T: number })['computed']>().toEqualTypeOf<ComputedRef<number>>()
+  })
+})
+
+describe('the engine result', () => {
+  it('is exported, so what narrow returns has a name', () => {
+    expectTypeOf<ReturnType<QueryResult<Widget>['narrow']>>().toEqualTypeOf<EngineQueryResult<VueKind, Widget>>()
   })
 })

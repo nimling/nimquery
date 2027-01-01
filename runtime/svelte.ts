@@ -47,6 +47,7 @@ export type {
 export { skip } from './query'
 export { createQueryClient, clearStore } from './svelte.svelte'
 export type {
+  SvelteKind,
   QueryClient,
   QueryResult,
   InfiniteQueryResult,
@@ -78,3 +79,8 @@ export type {
   MutationSnapshot,
   Inspectable
 } from './query'
+/**
+ * The engine's generic query result, the one `narrow` returns. A consumer that
+ * emits declarations names an inferred query result through it.
+ */
+export type { QueryResult as EngineQueryResult } from './query'

@@ -1,7 +1,7 @@
 import { describe, expectTypeOf, it } from 'vitest'
 import { ref } from 'vue'
 import { skip, createQueryClient } from '@nimling/nimquery/svelte'
-import type { Client, QueryResult, WindowedQueryOptions } from '@nimling/nimquery/svelte'
+import type { Client, EngineQueryResult, QueryResult, SvelteKind, WindowedQueryOptions } from '@nimling/nimquery/svelte'
 import { operations } from './gen/paths.gen'
 import type { EntityTypes, Paths } from './gen/paths.gen'
 import type { Hit, HitIndex, Widget, WidgetCompact } from './gen/types.gen'
@@ -64,5 +64,17 @@ describe('the svelte entry', () => {
       total: (meta) => meta.count
     })
     expectTypeOf(window.total).toEqualTypeOf<Value<number | undefined>>()
+  })
+})
+
+describe('the reactivity kind', () => {
+  it('is exported, so a consumer can name what a query returns', () => {
+    expectTypeOf<(SvelteKind & { readonly T: number })['maybeRef']>().toEqualTypeOf<number>()
+  })
+})
+
+describe('the engine result', () => {
+  it('is exported, so what narrow returns has a name', () => {
+    expectTypeOf<ReturnType<QueryResult<Widget>['narrow']>>().toEqualTypeOf<EngineQueryResult<SvelteKind, Widget>>()
   })
 })

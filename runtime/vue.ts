@@ -20,7 +20,8 @@ import * as engine from './query'
 import type { OperationsMap, QueryClientOptions, ReactivityKind } from './query'
 import { createStore } from './store'
 
-interface VueKind extends ReactivityKind {
+/** The Vue reactivity the engine is bound to: what a query result's refs and computeds are. */
+export interface VueKind extends ReactivityKind {
   readonly computed: ComputedRef<this['T']>
   readonly ref: Ref<this['T']>
   readonly source: Ref<this['T']>
